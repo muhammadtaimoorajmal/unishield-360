@@ -53,7 +53,7 @@ python scripts/download_weights.py --all   # + PyTorch checkpoints for fine-tuni
 | 6 | `Female` |
 
 > [!CAUTION]
-> **Known integration defect.** The current backend prototype (`backend/cv_pipeline/`) assumes a 3-class model (`0 Female`, `1 Male_Compliant`, `2 Male_Violation`) and clamps every other ID to 0. Detections are therefore mislabelled at runtime. The fix is to introduce a single class registry shared by training and inference (Module 14). See [audit §4](../docs/project-audit.md#4-computer-vision-pipeline).
+> **Interim class interpretation.** The prototype assumed a 3-class model and, because of a decoding bug, labelled every detection as class 0 (audit A-01, A-22). Since v0.2.0 the backend decodes all 7 classes correctly (`backend/app/cv/classes.py`). Only `Male_Compliant`, `Male_Violation` and `Female` drive policy for now; the garment classes `Civilian`, `Formal`, `Org Shirt` and `Uniform` are detected and drawn but marked *policy pending* until the class taxonomy is documented and evaluated in Module 14. See [audit §4](../docs/project-audit.md#4-computer-vision-pipeline).
 
 ### Training configuration
 

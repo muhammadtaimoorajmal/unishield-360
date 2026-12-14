@@ -46,7 +46,7 @@ UniShield 360 combines these jobs in one platform:
 
 | Module | Capability | Status |
 | --- | --- | --- |
-| 🎽 **Uniform compliance** | Custom YOLOv8n detector (7 classes) runs on live video; non-compliant detections are logged with snapshot evidence | 🟡 Prototype: class mapping is being fixed ([audit §4](docs/project-audit.md#4-computer-vision-pipeline)) |
+| 🎽 **Uniform compliance** | Custom YOLOv8n detector (7 classes) runs on live video; non-compliant detections are logged with snapshot evidence | 🟡 Prototype: class decoding fixed in v0.2.0; garment classes pending the taxonomy review ([audit §4](docs/project-audit.md#4-computer-vision-pipeline)) |
 | 👥 **Proximity policy monitoring** | Tracks individuals and evaluates configurable proximity rules; events go to an admin review queue | 🟡 Prototype: pixel-distance rule, calibration planned |
 | 📋 **Attendance management** | Courses, automatic N-week timetable generation, theory/lab enrollment, per-session marking | 🟢 Working (manual marking) |
 | 🎓 **Exam eligibility** | Per-course and per-component attendance percentage with eligibility bands | 🟢 Working (correctness fixes planned) |
@@ -65,8 +65,8 @@ flowchart LR
     end
 
     subgraph Backend["⚙️ Backend · FastAPI"]
-        CV["CV pipeline<br/>YOLOv8n (ONNX) → tracker → policy rules"]
-        API[REST API]
+        CV["CV pipeline (background thread)<br/>YOLOv8n (ONNX) → tracker → policy rules"]
+        API["REST API<br/>config · logging · health checks"]
         STREAM[MJPEG live stream]
     end
 
@@ -95,7 +95,7 @@ The target architecture covers authentication, PostgreSQL, a separate video work
 | Layer | Technologies |
 | --- | --- |
 | **Frontend** | Next.js 16 (App Router), React 19, TypeScript |
-| **Backend** | Python, FastAPI, SQLAlchemy 2, Pydantic 2 |
+| **Backend** | Python 3.12+, FastAPI, SQLAlchemy 2, Pydantic 2 / pydantic-settings, pytest, Ruff |
 | **Computer vision** | OpenCV, YOLOv8n (custom-trained, exported to ONNX), centroid tracking (ByteTrack planned) |
 | **Model training** | Ultralytics YOLOv8 on Google Colab ([details](ml/README.md)) |
 | **Database** | SQLite (development); PostgreSQL planned |
@@ -105,11 +105,16 @@ The target architecture covers authentication, PostgreSQL, a separate video work
 ```text
 unishield-360/
 ├── backend/                 FastAPI service
-│   ├── main.py              App entry point, core routes, live stream
-│   ├── routers/             Attendance & eligibility API
-│   ├── cv_pipeline/         Detection, tracking and policy logic
-│   ├── models.py            SQLAlchemy ORM models
-│   └── schemas.py           Pydantic request/response models
+│   ├── app/
+│   │   ├── main.py          Application factory and lifespan
+│   │   ├── core/            Settings, logging, middleware, error handling
+│   │   ├── api/routes/      Health, users, violations, attendance, stream
+│   │   ├── models/          SQLAlchemy ORM models
+│   │   ├── schemas/         Pydantic request/response models
+│   │   ├── services/        Timetable generation, eligibility
+│   │   └── cv/              Detector, tracker, proximity rule, video pipeline
+│   ├── tests/               pytest suite
+│   └── pyproject.toml       Dependencies and tool configuration
 ├── frontend/                Next.js web application
 │   └── src/app/             Pages: dashboard, cameras, violations, attendance
 ├── ml/                      Machine-learning workspace
@@ -126,7 +131,7 @@ unishield-360/
 
 - **Python** 3.12+ (developed on 3.13)
 - **Node.js** 20+ and npm
-- A webcam (the prototype pipeline opens camera `0` on startup)
+- Optional: a webcam or video source (set `UNISHIELD_CAMERA_ENABLED=false` to run without one)
 
 ### 1. Clone and download the model
 
@@ -140,14 +145,13 @@ python scripts/download_weights.py        # fetches + verifies ml/weights/unishi
 
 ```bash
 cd backend
-python -m venv venv
-# Windows: .\venv\Scripts\activate     macOS/Linux: source venv/bin/activate
-pip install -r requirements.txt
-python -m uvicorn main:app --reload      # http://127.0.0.1:8000  ·  docs at /docs
+python -m venv .venv
+# Windows: .venv\Scripts\activate     macOS/Linux: source .venv/bin/activate
+pip install -e ".[dev]"
+uvicorn app.main:app --reload            # http://127.0.0.1:8000  ·  docs at /docs
 ```
 
-> [!NOTE]
-> Start the backend from inside `backend/`: the prototype stores its SQLite database and snapshots relative to that folder. Configurable paths arrive in Module 2.
+Configuration is read from `UNISHIELD_*` environment variables or `backend/.env`; every option is listed in [`backend/.env.example`](backend/.env.example). Health checks are served at `/health/live` and `/health/ready`. See the [backend README](backend/README.md) for details and for running the tests.
 
 ### 3. Frontend
 
@@ -177,7 +181,7 @@ The rebuild is split into **6 phases and 30 modules**. Every module is a tagged 
 
 | Phase | Modules | Focus | Status |
 | --- | --- | --- | --- |
-| 1 · Foundation | 1 – 6 | Repository, backend architecture, database & migrations, auth, CI/CD & Docker, frontend redesign foundation | 🔄 In progress (Module 1 ✅) |
+| 1 · Foundation | 1 – 6 | Repository, backend architecture, database & migrations, auth, CI/CD & Docker, frontend redesign foundation | 🔄 In progress (Modules 1–2 ✅) |
 | 2 · Academic core | 7 – 12 | People, semesters & timetables, enrollment, attendance, eligibility, reports | ⏳ |
 | 3 · AI / ML | 13 – 17 | Reproducible training, class taxonomy & evaluation, ONNX Runtime inference, ByteTrack, camera workers | ⏳ |
 | 4 · Policies & real-time | 18 – 22 | Uniform & proximity engines, evidence pipeline, WebSocket alerts, monitoring & review UI | ⏳ |

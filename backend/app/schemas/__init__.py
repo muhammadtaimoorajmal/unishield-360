@@ -1,0 +1,46 @@
+from app.schemas.attendance import (
+    AttendanceRecordRead,
+    AutoEnrollRequest,
+    ClassSessionCreate,
+    ClassSessionRead,
+    CourseAttendanceSummary,
+    EnrollmentCreate,
+    EnrollmentRead,
+    MarkAttendanceResponse,
+    StudentSummary,
+)
+from app.schemas.common import (
+    ApiInfo,
+    ComponentHealth,
+    LivenessResponse,
+    MessageResponse,
+    ReadinessResponse,
+    StatusResponse,
+)
+from app.schemas.course import CourseCreate, CourseRead, ScheduleItem
+from app.schemas.user import UserCreate, UserRead
+from app.schemas.violation import ViolationRead
+
+__all__ = [
+    "ApiInfo",
+    "AttendanceRecordRead",
+    "AutoEnrollRequest",
+    "ClassSessionCreate",
+    "ClassSessionRead",
+    "ComponentHealth",
+    "CourseAttendanceSummary",
+    "CourseCreate",
+    "CourseRead",
+    "EnrollmentCreate",
+    "EnrollmentRead",
+    "LivenessResponse",
+    "MarkAttendanceResponse",
+    "MessageResponse",
+    "ReadinessResponse",
+    "ScheduleItem",
+    "StatusResponse",
+    "StudentSummary",
+    "UserCreate",
+    "UserRead",
+    "ViolationRead",
+]

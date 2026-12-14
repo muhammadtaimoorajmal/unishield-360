@@ -2,7 +2,7 @@
 
 This is a technical audit of the UniShield 360 prototype, carried out on 2026-12-14 before the rebuild began. Every finding was checked against the source code, the database schema, the checkpoint metadata or a runtime check of the model. Each issue is mapped to the roadmap module that resolves it.
 
-> File paths refer to the prototype layout. In Module 1 the weights moved to `ml/weights/` and the dead scripts were removed; the findings themselves still apply.
+> File paths refer to the prototype layout. In Module 1 the weights moved to `ml/weights/` and the dead scripts were removed; in Module 2 the backend was restructured into the `backend/app/` package. The register in §8 records which findings have been resolved since.
 
 ## 1. Summary
 
@@ -44,6 +44,8 @@ These subsystems do not exchange data, and several advertised capabilities do no
 
 As a result, every uniform and proximity event the prototype produces is unreliable.
 
+**Class decoding defect (found in Module 2, A-22).** The table above describes what the code *intended*. In practice it was worse: the detector took the class index from `cv2.minMaxLoc(scores)[3][0]`. For a one-dimensional score row, `minMaxLoc` returns the location as `(0, index)`, so element `[0]` was always 0. Every detection was therefore decoded as class 0 and labelled `Female`, and neither uniform nor proximity events could ever be produced. This matches the empty `violations` table in the development database. Fixed in v0.2.0 by reading element `[1]`; a unit test now covers it.
+
 Further pipeline findings:
 
 - Proximity is the centre-to-centre **pixel** distance (under 150 px) between boxes. There is no calibration, depth, duration or zone logic, so the rule cannot tell physical closeness or interaction apart from overlap in the image.
@@ -54,7 +56,7 @@ Further pipeline findings:
 
 ## 5. Backend
 
-- No authentication or authorisation on any endpoint. CORS allows every origin, with credentials.
+- No authentication or authorisation on any endpoint. CORS allows every origin, with credentials (restricted to configured origins in Module 2).
 - `POST /api/v1/users` always fails: the schema includes `enrollment_type`, which is not a column on `User`.
 - Editing a course deletes and regenerates every session and attendance record for that course, so attendance already marked is lost.
 - Eligibility treats unmarked records in completed sessions, `leave`, and any unrecognised status as *present*. The attendance status is not validated.
@@ -84,24 +86,25 @@ Further pipeline findings:
 
 | ID | Severity | Issue | Resolved in |
 | --- | --- | --- | --- |
-| A-01 | Critical | 3-class assumption against a 7-class model | Module 14–15 |
+| A-01 | Critical | 3-class assumption against a 7-class model | 🟡 Module 2: all 7 classes decoded, garment classes marked *policy pending*; full fix in Modules 14–15 |
 | A-02 | Critical | Course edit wipes attendance | Module 8 |
-| A-03 | Critical | Eligibility counts unmarked/invalid statuses as present | Modules 10–11 |
+| A-03 | Critical | Eligibility counts unmarked/invalid statuses as present | 🟡 Module 2: invalid statuses rejected; counting rules fixed in Modules 10–11 |
 | A-04 | Critical | No authentication / authorisation | Module 4 |
-| A-05 | High | Snapshot filename collisions | Module 20 |
-| A-06 | High | `POST /users` always fails | Module 7 |
+| A-05 | High | Snapshot filename collisions | ✅ Module 2 |
+| A-06 | High | `POST /users` always fails | ✅ Module 2 |
 | A-07 | High | Unverified training metrics / possible leakage | Module 14 |
 | A-08 | High | Dataset and training configuration missing from repository | Module 13 |
-| A-09 | High | Camera opened at import time, no reconnection, MJPEG busy loop | Module 17 |
+| A-09 | High | Camera opened at import time, no reconnection, MJPEG busy loop | ✅ Module 2 (multi-camera management in Module 17) |
 | A-10 | High | Reviewed violations reappear; filter does nothing | Module 22 |
-| A-11 | Medium | Working-directory-dependent paths, no configuration | Module 2 (model path fixed in Module 1) |
+| A-11 | Medium | Working-directory-dependent paths, no configuration | ✅ Module 2 |
 | A-12 | Medium | No migrations; enums and uniqueness not enforced | Module 3 |
 | A-13 | Medium | Hard-coded confidence values | Modules 18–20 |
 | A-14 | Medium | Pixel-only proximity rule | Module 19 |
 | A-15 | Medium | Tailwind classes without Tailwind; static dashboard | Module 6, 26 |
 | A-16 | Medium | Server-side session lock missing | Module 10 |
 | A-17 | Low | Naive UTC timestamps shown as local time | Module 3, 6 |
-| A-18 | Low | Duplicate code (static mount, `get_db`, schemas) | Module 2 |
-| A-19 | Low | Unpinned dependencies; unused packages | Module 2, 5 |
+| A-18 | Low | Duplicate code (static mount, `get_db`, schemas) | ✅ Module 2 |
+| A-19 | Low | Unpinned dependencies; unused packages | 🟡 Module 2: bounded version ranges, unused packages dropped; lock files in Module 5 |
 | A-20 | Low | Unused third-party weights and dead scripts | ✅ Module 1 |
 | A-21 | Low | ESLint: 14 errors (11 × `no-explicit-any`, 2 × `no-unescaped-entities`, 1 × `set-state-in-effect`); TypeScript compiles cleanly | Module 6 |
+| A-22 | Critical | Class index read from the wrong `minMaxLoc` coordinate: every detection decoded as class 0, no events ever logged | ✅ Module 2 |

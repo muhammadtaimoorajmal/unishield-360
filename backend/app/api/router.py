@@ -1,0 +1,13 @@
+"""Aggregates every route module into a single router."""
+
+from fastapi import APIRouter
+
+from app.api.routes import attendance, health, stream, users, violations
+
+api_router = APIRouter()
+api_router.include_router(health.router)
+api_router.include_router(users.router)
+api_router.include_router(violations.router)
+api_router.include_router(attendance.router)
+api_router.include_router(attendance.legacy_router)
+api_router.include_router(stream.router)

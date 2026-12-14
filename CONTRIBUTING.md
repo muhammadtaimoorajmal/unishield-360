@@ -18,8 +18,16 @@ See the [Quick Start](README.md#-quick-start) in the README. In short:
 
 ```bash
 python scripts/download_weights.py
-cd backend && python -m venv venv && pip install -r requirements.txt
+cd backend && python -m venv .venv && .venv/Scripts/pip install -e ".[dev]"   # macOS/Linux: .venv/bin/pip
 cd ../frontend && npm install
+```
+
+Before opening a pull request that touches the backend, run from `backend/`:
+
+```bash
+pytest
+ruff check .
+ruff format --check .
 ```
 
 ## Commit messages
