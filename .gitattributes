@@ -1,0 +1,25 @@
+# Normalize line endings: LF in the repository, native on checkout where tools need it.
+* text=auto eol=lf
+
+# Windows scripts keep CRLF
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+*.ps1  text eol=crlf
+
+# Binary assets
+*.png    binary
+*.jpg    binary
+*.jpeg   binary
+*.gif    binary
+*.ico    binary
+*.webp   binary
+*.pdf    binary
+*.pt     binary
+*.onnx   binary
+*.db     binary
+*.zip    binary
+*.gz     binary
+
+# Language statistics: keep generated/vendored files out of GitHub's linguist counts
+frontend/package-lock.json linguist-generated=true
+docs/**                    linguist-documentation=true

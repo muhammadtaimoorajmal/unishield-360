@@ -1,0 +1,107 @@
+# Project Audit — December 2026
+
+This is a technical audit of the UniShield 360 prototype, carried out on 2026-12-14 before the rebuild began. Every finding was checked against the source code, the database schema, the checkpoint metadata or a runtime check of the model. Each issue is mapped to the roadmap module that resolves it.
+
+> File paths refer to the prototype layout. In Module 1 the weights moved to `ml/weights/` and the dead scripts were removed; the findings themselves still apply.
+
+## 1. Summary
+
+The prototype consists of two independent subsystems:
+
+1. **A working manual attendance system.** It covers course creation with automatic timetable generation, theory/lab enrollment, per-session marking and an eligibility calculation. It is the most complete part of the project.
+2. **A single-camera computer-vision demo.** A custom YOLOv8n model (ONNX, run through OpenCV DNN) feeds a centroid tracker and a pixel-distance proximity rule. Violations are logged to SQLite with snapshots and shown in a review page.
+
+These subsystems do not exchange data, and several advertised capabilities do not exist yet: face-recognition attendance, ByteTrack, DeepFace, real-time WebSocket alerts and authentication.
+
+## 2. Verified state of the advertised features
+
+| Feature (as previously advertised) | Actual implementation |
+| --- | --- |
+| YOLOv8 detection via Ultralytics | Custom YOLOv8n exported to ONNX and run with `cv2.dnn`. Ultralytics is not used at runtime |
+| ByteTrack tracking | Greedy nearest-centroid tracker |
+| Crops fed to uniform/gender classifiers | No crops or classifiers. The detector's class decides everything. An earlier HSV colour classifier was deleted |
+| DeepFace face-recognition attendance | Not implemented. Attendance is marked manually; the `face_encoding` column is never used |
+| WebSocket real-time alerts | Echo placeholder. The frontend polls every 5 seconds |
+| 75% exam-eligibility threshold | Bands: below 65% "Not Eligible", 65–75% "At Risk", 75% and above "Eligible" |
+| Admin review | Confirm/dismiss works; reviewed items reappear in the UI on the next poll |
+
+## 3. Model and training
+
+- The checkpoint and the ONNX metadata both declare **7 classes**: `Civilian`, `Formal`, `Org Shirt`, `Uniform`, `Male_Compliant`, `Male_Violation`, `Female`. A runtime check confirmed the ONNX output shape `(1, 11, 8400)`.
+- Training ran on Google Colab (run 17, fine-tuned from run 16): 50 epochs, batch 16, 640 px, optimizer `auto` (AdamW). The dataset YAML, images, labels and training notebook are not in the repository.
+- Reported validation metrics are near-perfect from epoch 1 onwards, and recall is identical in every epoch. This suggests validation leakage or an overly easy validation set. Real-world accuracy is **unknown**. See the [model card](../ml/README.md).
+
+## 4. Computer vision pipeline
+
+**Critical class-mapping defect.** `person_detector.py` assumes three classes (`0 Female`, `1 Male_Compliant`, `2 Male_Violation`) and maps every class ID above 2 to 0. Against the real 7-class model, this gives:
+
+| Model class | Treated as | Consequence |
+| --- | --- | --- |
+| 0 Civilian | Female, compliant | Mislabelled |
+| 1 Formal | Male, compliant | Mislabelled |
+| 2 Org Shirt | Male, **violation logged** | False uniform violations |
+| 3 Uniform · 4 Male_Compliant · 5 Male_Violation · 6 Female | Female | Real violations are never logged |
+
+As a result, every uniform and proximity event the prototype produces is unreliable.
+
+Further pipeline findings:
+
+- Proximity is the centre-to-centre **pixel** distance (under 150 px) between boxes. There is no calibration, depth, duration or zone logic, so the rule cannot tell physical closeness or interaction apart from overlap in the image.
+- Boxes are stretched 45% upwards and NMS is class-agnostic. Labels can change from frame to frame because there is no smoothing.
+- Snapshot filenames use the format `%Y%md_%H%M%S`, which drops the day of the month. Snapshots from different days of the same month can overwrite each other.
+- Confidence values stored with violations are hard-coded (0.95 / 0.85) rather than taken from the model.
+- The camera is opened when `main.py` is imported, and there is no reconnection logic. The MJPEG generator busy-loops for every viewer.
+
+## 5. Backend
+
+- No authentication or authorisation on any endpoint. CORS allows every origin, with credentials.
+- `POST /api/v1/users` always fails: the schema includes `enrollment_type`, which is not a column on `User`.
+- Editing a course deletes and regenerates every session and attendance record for that course, so attendance already marked is lost.
+- Eligibility treats unmarked records in completed sessions, `leave`, and any unrecognised status as *present*. The attendance status is not validated.
+- "Submit & lock" is enforced only in the frontend; the API still accepts changes.
+- Sessions are created with `instructor_id=1` hard-coded.
+- Database, model and snapshot paths are relative to the working directory, and there is no configuration via environment variables.
+- Database enums are not enforced (plain string columns), and there are no uniqueness constraints on enrollments or attendance records.
+- `seed_data.py` referenced columns that no longer exist, and there were no migrations apart from a one-off `ALTER TABLE` script.
+
+## 6. Frontend
+
+- Next.js 16 / React 19. Tailwind utility classes are used throughout the markup, but Tailwind is not installed, so those classes have no effect.
+- The dashboard figures are hard-coded and the alert list is always empty. The Students and Admin pages are placeholders.
+- The violations type filter does nothing, and timestamps stored as naive UTC are shown as local time.
+- The API base URL is hard-coded to `http://127.0.0.1:8000`. There is no authentication UI.
+- The attendance module is fully wired to the API. It is the strongest part of the frontend.
+
+## 7. Security, privacy and fairness
+
+- Inferring gender from appearance and enforcing a "mixing" policy is a sensitive use of computer vision. Errors fall unevenly across clothing styles, body types, skin tones and lighting conditions. Model output must only ever produce flags for human review.
+- The live camera stream and evidence snapshots are reachable without authentication.
+- The development database contains personal data (student names and roll numbers). It is excluded from version control.
+- Planned biometric features need explicit consent, encrypted template storage, retention limits and a non-biometric alternative.
+- Violation reviews record no reviewer identity or reason, so there is no audit trail.
+
+## 8. Issue register
+
+| ID | Severity | Issue | Resolved in |
+| --- | --- | --- | --- |
+| A-01 | Critical | 3-class assumption against a 7-class model | Module 14–15 |
+| A-02 | Critical | Course edit wipes attendance | Module 8 |
+| A-03 | Critical | Eligibility counts unmarked/invalid statuses as present | Modules 10–11 |
+| A-04 | Critical | No authentication / authorisation | Module 4 |
+| A-05 | High | Snapshot filename collisions | Module 20 |
+| A-06 | High | `POST /users` always fails | Module 7 |
+| A-07 | High | Unverified training metrics / possible leakage | Module 14 |
+| A-08 | High | Dataset and training configuration missing from repository | Module 13 |
+| A-09 | High | Camera opened at import time, no reconnection, MJPEG busy loop | Module 17 |
+| A-10 | High | Reviewed violations reappear; filter does nothing | Module 22 |
+| A-11 | Medium | Working-directory-dependent paths, no configuration | Module 2 (model path fixed in Module 1) |
+| A-12 | Medium | No migrations; enums and uniqueness not enforced | Module 3 |
+| A-13 | Medium | Hard-coded confidence values | Modules 18–20 |
+| A-14 | Medium | Pixel-only proximity rule | Module 19 |
+| A-15 | Medium | Tailwind classes without Tailwind; static dashboard | Module 6, 26 |
+| A-16 | Medium | Server-side session lock missing | Module 10 |
+| A-17 | Low | Naive UTC timestamps shown as local time | Module 3, 6 |
+| A-18 | Low | Duplicate code (static mount, `get_db`, schemas) | Module 2 |
+| A-19 | Low | Unpinned dependencies; unused packages | Module 2, 5 |
+| A-20 | Low | Unused third-party weights and dead scripts | ✅ Module 1 |
+| A-21 | Low | ESLint: 14 errors (11 × `no-explicit-any`, 2 × `no-unescaped-entities`, 1 × `set-state-in-effect`); TypeScript compiles cleanly | Module 6 |

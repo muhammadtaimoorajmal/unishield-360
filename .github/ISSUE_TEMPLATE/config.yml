@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 🔒 Report a security vulnerability
+    url: https://github.com/muhammadtaimoorajmal/unishield-360/security/advisories/new
+    about: Please report security issues privately, not as public issues.
+  - name: 🗺 Project roadmap
+    url: https://github.com/muhammadtaimoorajmal/unishield-360/blob/main/docs/roadmap.md
+    about: Check whether your idea is already planned.

@@ -1,0 +1,12 @@
+fastapi
+uvicorn
+sqlalchemy
+pydantic
+opencv-python
+python-multipart
+websockets
+alembic
+numpy
+pandas
+Pillow
+ultralytics

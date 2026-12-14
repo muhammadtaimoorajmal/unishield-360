@@ -1,0 +1,52 @@
+# Contributing to UniShield 360
+
+Thank you for your interest in improving UniShield 360. This guide explains how the project is organised and how to propose changes.
+
+## Ground rules
+
+- Be respectful. All participation is governed by the [Code of Conduct](CODE_OF_CONDUCT.md).
+- Never commit personal data. That includes databases, camera captures, face images and dataset images. The `.gitignore` blocks the common cases; please double-check before committing.
+- Report security problems privately as described in [SECURITY.md](SECURITY.md), never in a public issue.
+
+## How the project is developed
+
+The rebuild follows the [30-module roadmap](docs/roadmap.md). Each module is planned, implemented with tests, and released as a version tag. When you open an issue or pull request, mention the module it relates to.
+
+## Development setup
+
+See the [Quick Start](README.md#-quick-start) in the README. In short:
+
+```bash
+python scripts/download_weights.py
+cd backend && python -m venv venv && pip install -r requirements.txt
+cd ../frontend && npm install
+```
+
+## Commit messages
+
+Use [Conventional Commits](https://www.conventionalcommits.org/):
+
+```text
+<type>(<scope>): <summary>
+
+feat(attendance): lock sessions on the server after submission
+fix(cv): map all 7 detector classes
+docs(ml): add evaluation protocol
+```
+
+Common types: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `ci`, `perf`, `build`.
+Common scopes: `backend`, `frontend`, `cv`, `ml`, `attendance`, `auth`, `db`, `repo`, `docs`.
+
+## Pull requests
+
+1. Keep each pull request focused on a single change.
+2. Add or update tests for any behaviour you change.
+3. Update the documentation and `CHANGELOG.md` (under **Unreleased**) when user-facing behaviour changes.
+4. Make sure every check passes. From Module 5 onward this includes CI: tests, linting and type checks.
+5. Fill in the pull-request template, including any privacy implications.
+
+## Code style
+
+- **Python:** PEP 8, type hints on public functions, 100-character lines. Ruff and mypy become mandatory in Module 5.
+- **TypeScript/React:** strict TypeScript and the project ESLint configuration.
+- **Formatting:** follow `.editorconfig` (LF line endings, UTF-8, final newline).
