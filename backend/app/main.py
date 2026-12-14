@@ -22,7 +22,8 @@ from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
-from app.db import Base, build_engine, build_session_factory
+from app.db import build_engine, build_session_factory
+from app.db.migrate import current_revision, head_revision, upgrade_database
 
 logger = logging.getLogger("unishield")
 
@@ -70,6 +71,22 @@ def _start_pipeline(application: FastAPI, settings: Settings) -> None:
     application.state.pipeline = pipeline
 
 
+def _prepare_database(application: FastAPI, settings: Settings) -> None:
+    engine = application.state.engine
+    if settings.database_auto_migrate:
+        result = upgrade_database(engine, backup=settings.database_backup_on_migrate)
+        if result.changed:
+            logger.info("Database schema upgraded to %s", result.current_revision)
+        return
+    current, head = current_revision(engine), head_revision()
+    if current != head:
+        logger.warning(
+            "Database schema is at %s but the code expects %s; run: python -m app.db upgrade",
+            current,
+            head,
+        )
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level, settings.log_json)
@@ -77,8 +94,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         logger.info("Starting %s v%s (%s)", settings.app_name, __version__, settings.environment)
-        # Tables are created here until Alembic migrations take over in Module 3.
-        Base.metadata.create_all(bind=application.state.engine)
+        _prepare_database(application, settings)
         settings.violations_dir.mkdir(parents=True, exist_ok=True)
         if settings.camera_enabled:
             _start_pipeline(application, settings)

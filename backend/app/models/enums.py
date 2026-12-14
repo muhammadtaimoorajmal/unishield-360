@@ -1,31 +1,56 @@
 """Domain enumerations.
 
-The values are stored as plain strings in the current schema. Database-level
-enforcement arrives with the schema redesign in Module 3.
+Every value set below is enforced by the database through a CHECK constraint
+(see ``app.db.types.enum_column``), and by the API through Pydantic validation.
+Stored values are always lower case.
 """
+
+from __future__ import annotations
 
 from enum import StrEnum
 
 
-class RoleEnum(StrEnum):
+class Role(StrEnum):
     STUDENT = "student"
-    ADMIN = "admin"
     FACULTY = "faculty"
+    ADMIN = "admin"
 
 
-class GenderEnum(StrEnum):
-    MALE = "Male"
-    FEMALE = "Female"
-    MIXED = "Mixed"
+class Gender(StrEnum):
+    """Self-declared gender of a person, as recorded by the institution."""
+
+    MALE = "male"
+    FEMALE = "female"
 
 
-class CourseTypeEnum(StrEnum):
+class GenderAllocation(StrEnum):
+    """Which students a course section is intended for."""
+
+    MALE = "male"
+    FEMALE = "female"
+    MIXED = "mixed"
+
+
+class CourseType(StrEnum):
     THEORY = "theory"
     LAB = "lab"
     COMBINED = "combined"
 
 
-class SessionStatusEnum(StrEnum):
+class EnrollmentType(StrEnum):
+    """Which components of a course a student is enrolled in."""
+
+    THEORY = "theory"
+    LAB = "lab"
+    BOTH = "both"
+
+
+class SessionType(StrEnum):
+    THEORY = "theory"
+    LAB = "lab"
+
+
+class SessionStatus(StrEnum):
     PENDING = "pending"
     COMPLETED = "completed"
 
@@ -46,3 +71,18 @@ class ViolationStatus(StrEnum):
     PENDING = "pending"
     CONFIRMED = "confirmed"
     DISMISSED = "dismissed"
+
+
+class Weekday(StrEnum):
+    MONDAY = "Monday"
+    TUESDAY = "Tuesday"
+    WEDNESDAY = "Wednesday"
+    THURSDAY = "Thursday"
+    FRIDAY = "Friday"
+    SATURDAY = "Saturday"
+    SUNDAY = "Sunday"
+
+    @property
+    def offset(self) -> int:
+        """Days after Monday (Monday = 0)."""
+        return list(Weekday).index(self)

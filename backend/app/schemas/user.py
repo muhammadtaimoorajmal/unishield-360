@@ -2,19 +2,19 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
-from app.models.enums import RoleEnum
+from app.models.enums import EnrollmentType, Gender, Role
 
 
 class UserBase(BaseModel):
-    name: str
-    role: RoleEnum = RoleEnum.STUDENT
-    gender: str | None = None
-    student_roll_no: str | None = None
-    department: str | None = None
-    semester: str | None = None
-    section: str | None = None
+    name: str = Field(min_length=1, max_length=120)
+    role: Role = Role.STUDENT
+    gender: Gender | None = None
+    student_roll_no: str | None = Field(default=None, min_length=1, max_length=32)
+    department: str | None = Field(default=None, max_length=120)
+    semester: str | None = Field(default=None, max_length=32)
+    section: str | None = Field(default=None, max_length=32)
 
 
 class UserCreate(UserBase):
@@ -25,6 +25,6 @@ class UserRead(UserBase):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    enrollment_date: datetime | None = None
+    created_at: datetime
     # Populated only by course-roster endpoints (theory / lab / both).
-    enrollment_type: str | None = None
+    enrollment_type: EnrollmentType | None = None

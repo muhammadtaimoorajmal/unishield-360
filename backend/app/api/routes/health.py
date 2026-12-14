@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from alembic.runtime.migration import MigrationContext
 from fastapi import APIRouter, Request, Response, status
 from sqlalchemy import text
 
 from app import __version__
 from app.core.config import Settings
+from app.db.migrate import head_revision
 from app.schemas import ApiInfo, ComponentHealth, LivenessResponse, ReadinessResponse
 
 router = APIRouter(tags=["Health"])
@@ -33,12 +35,18 @@ def liveness() -> LivenessResponse:
     "/health/ready",
     response_model=ReadinessResponse,
     summary="Readiness probe",
-    responses={503: {"model": ReadinessResponse, "description": "Database unavailable"}},
+    responses={
+        503: {
+            "model": ReadinessResponse,
+            "description": "Database unavailable or schema out of date",
+        }
+    },
 )
 def readiness(request: Request, response: Response) -> ReadinessResponse:
     """Check the database, the detection model and the camera pipeline.
 
-    Returns 503 only when the database is unreachable; a missing model or camera
+    Returns 503 only when the database is unreachable or its schema is out of date
+    (migrations not applied); a missing model or camera
     reports ``degraded`` because the academic features keep working without them.
     """
     settings: Settings = request.app.state.settings
@@ -47,7 +55,15 @@ def readiness(request: Request, response: Response) -> ReadinessResponse:
     try:
         with request.app.state.engine.connect() as connection:
             connection.execute(text("SELECT 1"))
-        components["database"] = ComponentHealth(status="ok")
+            revision = MigrationContext.configure(connection).get_current_revision()
+        expected = head_revision()
+        components["database"] = (
+            ComponentHealth(status="ok", detail=f"schema {revision}")
+            if revision == expected
+            else ComponentHealth(
+                status="down", detail=f"schema {revision}, expected {expected}: run migrations"
+            )
+        )
     except Exception as exc:
         components["database"] = ComponentHealth(status="down", detail=type(exc).__name__)
 

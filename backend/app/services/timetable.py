@@ -7,23 +7,17 @@ from datetime import date, timedelta
 
 from sqlalchemy.orm import Session
 
-from app.models import AttendanceRecord, AttendanceStatus, ClassSession, Course, Enrollment
-from app.models.enums import SessionStatusEnum
+from app.models import (
+    AttendanceRecord,
+    AttendanceStatus,
+    ClassSession,
+    Course,
+    Enrollment,
+    EnrollmentType,
+    SessionStatus,
+    SessionType,
+)
 from app.schemas.course import ScheduleItem
-
-DAY_OFFSETS = {
-    "Monday": 0,
-    "Tuesday": 1,
-    "Wednesday": 2,
-    "Thursday": 3,
-    "Friday": 4,
-    "Saturday": 5,
-    "Sunday": 6,
-}
-
-# Placeholder instructor reference kept from the prototype (audit: sessions use a
-# hard-coded instructor). Proper instructor accounts arrive with Modules 4 and 7.
-DEFAULT_INSTRUCTOR_ID = 1
 
 
 def build_sessions(
@@ -35,7 +29,8 @@ def build_sessions(
 
     Weeks are counted from the Monday of the start week. Dates before the start date
     are skipped, so a semester starting mid-week has fewer sessions in its first week.
-    Unknown day names fall back to Monday (prototype behaviour).
+    Sessions have no ``instructor_id`` until faculty accounts are linked to courses
+    (Module 8); the prototype pointed every session at user 1.
     """
     start: date | None = course.start_date
     if start is None or not course.semester_weeks:
@@ -44,19 +39,19 @@ def build_sessions(
     week_start = start - timedelta(days=start.weekday())
     sessions: list[ClassSession] = []
     for week in range(course.semester_weeks):
-        for session_type, schedule in (("theory", theory_schedule), ("lab", lab_schedule)):
+        for session_type, schedule in (
+            (SessionType.THEORY, theory_schedule),
+            (SessionType.LAB, lab_schedule),
+        ):
             for slot in schedule:
-                session_date = week_start + timedelta(
-                    weeks=week, days=DAY_OFFSETS.get(slot.day_of_week, 0)
-                )
+                session_date = week_start + timedelta(weeks=week, days=slot.day_of_week.offset)
                 if session_date < start:
                     continue
                 sessions.append(
                     ClassSession(
                         course_id=course.id,
-                        instructor_id=DEFAULT_INSTRUCTOR_ID,
                         session_type=session_type,
-                        status=SessionStatusEnum.PENDING.value,
+                        status=SessionStatus.PENDING,
                         date=session_date,
                         start_time=slot.start_time,
                         end_time=slot.end_time,
@@ -65,9 +60,9 @@ def build_sessions(
     return sessions
 
 
-def enrollment_covers(enrollment_type: str | None, session_type: str | None) -> bool:
+def enrollment_covers(enrollment_type: str, session_type: str) -> bool:
     """Whether a theory/lab/both enrollment includes a given session type."""
-    return enrollment_type == "both" or enrollment_type == session_type
+    return enrollment_type == EnrollmentType.BOTH or enrollment_type == session_type
 
 
 def build_attendance_records(
@@ -79,7 +74,7 @@ def build_attendance_records(
         AttendanceRecord(
             session_id=session.id,
             student_id=enrollment.student_id,
-            status=AttendanceStatus.UNMARKED.value,
+            status=AttendanceStatus.UNMARKED,
             absences_count=0.0,
         )
         for session in sessions

@@ -13,7 +13,7 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 
 from app.models import AttendanceRecord, ClassSession, Course, Enrollment, User
-from app.models.enums import CourseTypeEnum, SessionStatusEnum
+from app.models.enums import CourseType, EnrollmentType, SessionStatus, SessionType
 from app.schemas.attendance import CourseAttendanceSummary, StudentRef, StudentSummary
 
 ELIGIBLE_THRESHOLD = 75.0
@@ -34,15 +34,15 @@ def _component_summary(
     course: Course,
     label: str,
     code: str,
-    session_type: str | None,
+    session_type: SessionType | None,
 ) -> CourseAttendanceSummary:
     completed_query = db.query(ClassSession).filter(
         ClassSession.course_id == course.id,
-        ClassSession.status == SessionStatusEnum.COMPLETED.value,
+        ClassSession.status == SessionStatus.COMPLETED,
     )
     pending_query = db.query(ClassSession).filter(
         ClassSession.course_id == course.id,
-        ClassSession.status == SessionStatusEnum.PENDING.value,
+        ClassSession.status == SessionStatus.PENDING,
     )
     if session_type:
         completed_query = completed_query.filter(ClassSession.session_type == session_type)
@@ -86,17 +86,19 @@ def student_summary(db: Session, student: User) -> StudentSummary:
 
     for enrollment in enrollments:
         course = enrollment.course
-        name, code = course.name or "", course.course_code or ""
-        if course.type == CourseTypeEnum.COMBINED.value:
-            if enrollment.enrollment_type in ("both", "theory"):
+        name, code = course.name, course.course_code
+        if course.type == CourseType.COMBINED:
+            if enrollment.enrollment_type in (EnrollmentType.BOTH, EnrollmentType.THEORY):
                 courses.append(
                     _component_summary(
-                        db, student.id, course, f"{name} (Theory)", f"{code}-T", "theory"
+                        db, student.id, course, f"{name} (Theory)", f"{code}-T", SessionType.THEORY
                     )
                 )
-            if enrollment.enrollment_type in ("both", "lab"):
+            if enrollment.enrollment_type in (EnrollmentType.BOTH, EnrollmentType.LAB):
                 courses.append(
-                    _component_summary(db, student.id, course, f"{name} (Lab)", f"{code}-L", "lab")
+                    _component_summary(
+                        db, student.id, course, f"{name} (Lab)", f"{code}-L", SessionType.LAB
+                    )
                 )
         else:
             courses.append(_component_summary(db, student.id, course, name, code, None))

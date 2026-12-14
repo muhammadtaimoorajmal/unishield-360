@@ -2,7 +2,7 @@
 
 This document describes the system **as it is today** and the **target architecture** the rebuild is moving towards. It is updated as modules land.
 
-## Current architecture (v0.2.0)
+## Current architecture (v0.3.0)
 
 ```mermaid
 flowchart TB
@@ -23,7 +23,7 @@ flowchart TB
         REST --> SVC
     end
 
-    VP -->|violation rows| DB[(SQLite by default<br/>UNISHIELD_DATABASE_URL)]
+    VP -->|violation rows| DB[(SQLite by default<br/>Alembic-managed schema)]
     VP -->|JPEG evidence| FS[[UNISHIELD_MEDIA_DIR/violations]]
     VP -->|latest JPEG frame| MJPEG
     REST <--> DB
@@ -46,10 +46,10 @@ flowchart TB
 
 | Package | Responsibility |
 | --- | --- |
-| `app/main.py` | `create_app(settings)` application factory. The lifespan creates tables, ensures the media folder exists, starts the video pipeline (when `UNISHIELD_CAMERA_ENABLED`) and stops it and disposes the engine on shutdown. Engine, session factory, settings and pipeline live on `app.state`, so tests can build isolated apps |
+| `app/main.py` | `create_app(settings)` application factory. The lifespan applies pending migrations (backing up an existing SQLite file first), ensures the media folder exists, starts the video pipeline (when `UNISHIELD_CAMERA_ENABLED`) and stops it and disposes the engine on shutdown. Engine, session factory, settings and pipeline live on `app.state`, so tests can build isolated apps |
 | `app/core/` | `config.py` typed settings (`UNISHIELD_*` variables, `backend/.env`); `logging.py` text or JSON logs with request IDs; `middleware.py` request-ID and access-log middleware that also turns unhandled exceptions into 500 responses; `errors.py` uniform error body `{detail, code, request_id}` |
-| `app/db/` | Declarative base, `utcnow()`, engine and session factory, `get_db` dependency |
-| `app/models/` | `User`, `Course`, `Enrollment`, `ClassSession`, `AttendanceRecord`, `Violation`, plus `StrEnum` value sets. The table layout is unchanged from the prototype, so existing databases keep working |
+| `app/db/` | Declarative base with a constraint naming convention, `UTCDateTime` and enum column types, engine and session factory (SQLite: foreign keys on, WAL, transactional DDL), `get_db`, the Alembic migrations and runner (`migrate.py`), the synthetic demo seed, and the `python -m app.db` CLI. See [database.md](database.md) |
+| `app/models/` | `User`, `Course`, `Enrollment`, `ClassSession`, `AttendanceRecord`, `Violation`, plus `StrEnum` value sets. Enums, uniqueness, ranges and cascades are enforced by the database |
 | `app/schemas/` | Pydantic request and response models, grouped by domain |
 | `app/services/` | `timetable.py` (session generation, enrollment coverage, attendance rows) and `eligibility.py` (percentages and bands) — pure logic, unit-tested without HTTP |
 | `app/cv/` | `detector.py` ONNX inference and NMS; `classes.py` the 7 model classes and how each is interpreted; `tracker.py`; `proximity.py`; `pipeline.py` the capture thread, overlays, event recording and MJPEG frame sharing |
@@ -68,7 +68,7 @@ flowchart TB
 - The camera is opened **inside the worker thread** after the server has started. If it cannot be opened, or 30 consecutive reads fail, the thread waits `UNISHIELD_CAMERA_RECONNECT_SECONDS` and tries again; the API stays available throughout.
 - Each processed frame is JPEG-encoded once and published through a condition variable. Every MJPEG viewer waits for the next new frame instead of polling.
 - Events are rate-limited per track and type by `UNISHIELD_VIOLATION_COOLDOWN_SECONDS`. Snapshots are written after all overlays are drawn, with collision-free file names.
-- `GET /health/ready` reports the database, model and camera states; only a database failure makes it return 503.
+- `GET /health/ready` reports the database (including its schema revision), model and camera states; it returns 503 only when the database is unreachable or not migrated.
 
 ### Known structural limitations
 

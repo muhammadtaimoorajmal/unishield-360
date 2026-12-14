@@ -18,7 +18,8 @@ def test_create_user_regression_a06(client: TestClient) -> None:
     body = response.json()
     assert body["id"] > 0
     assert body["role"] == "student"
-    assert body["enrollment_date"] is not None
+    # Timestamps are serialised as unambiguous UTC.
+    assert body["created_at"].endswith("Z")
 
 
 def test_create_user_rejects_unknown_role(client: TestClient) -> None:

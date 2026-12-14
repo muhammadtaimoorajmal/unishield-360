@@ -98,7 +98,7 @@ The target architecture covers authentication, PostgreSQL, a separate video work
 | **Backend** | Python 3.12+, FastAPI, SQLAlchemy 2, Pydantic 2 / pydantic-settings, pytest, Ruff |
 | **Computer vision** | OpenCV, YOLOv8n (custom-trained, exported to ONNX), centroid tracking (ByteTrack planned) |
 | **Model training** | Ultralytics YOLOv8 on Google Colab ([details](ml/README.md)) |
-| **Database** | SQLite (development); PostgreSQL planned |
+| **Database** | SQLite (development) with Alembic migrations; PostgreSQL-ready (verified from Module 5) |
 
 ## 📁 Project structure
 
@@ -109,6 +109,7 @@ unishield-360/
 │   │   ├── main.py          Application factory and lifespan
 │   │   ├── core/            Settings, logging, middleware, error handling
 │   │   ├── api/routes/      Health, users, violations, attendance, stream
+│   │   ├── db/              Engine, Alembic migrations, demo seed, `python -m app.db` CLI
 │   │   ├── models/          SQLAlchemy ORM models
 │   │   ├── schemas/         Pydantic request/response models
 │   │   ├── services/        Timetable generation, eligibility
@@ -121,7 +122,7 @@ unishield-360/
 │   ├── weights/             Model weights (downloaded, not committed) + checksums
 │   └── tools/               Dataset collection utilities
 ├── scripts/                 Developer utilities (e.g. weight download)
-├── docs/                    Architecture, roadmap, audit
+├── docs/                    Architecture, database, roadmap, audit
 └── .github/                 Issue & pull-request templates
 ```
 
@@ -148,8 +149,11 @@ cd backend
 python -m venv .venv
 # Windows: .venv\Scripts\activate     macOS/Linux: source .venv/bin/activate
 pip install -e ".[dev]"
+python -m app.db seed                    # optional: synthetic demo data (no real students)
 uvicorn app.main:app --reload            # http://127.0.0.1:8000  ·  docs at /docs
 ```
+
+The database schema is created and migrated automatically on startup (Alembic). An existing prototype database is backed up and upgraded in place; see [docs/database.md](docs/database.md).
 
 Configuration is read from `UNISHIELD_*` environment variables or `backend/.env`; every option is listed in [`backend/.env.example`](backend/.env.example). Health checks are served at `/health/live` and `/health/ready`. See the [backend README](backend/README.md) for details and for running the tests.
 
@@ -181,7 +185,7 @@ The rebuild is split into **6 phases and 30 modules**. Every module is a tagged 
 
 | Phase | Modules | Focus | Status |
 | --- | --- | --- | --- |
-| 1 · Foundation | 1 – 6 | Repository, backend architecture, database & migrations, auth, CI/CD & Docker, frontend redesign foundation | 🔄 In progress (Modules 1–2 ✅) |
+| 1 · Foundation | 1 – 6 | Repository, backend architecture, database & migrations, auth, CI/CD & Docker, frontend redesign foundation | 🔄 In progress (Modules 1–3 ✅) |
 | 2 · Academic core | 7 – 12 | People, semesters & timetables, enrollment, attendance, eligibility, reports | ⏳ |
 | 3 · AI / ML | 13 – 17 | Reproducible training, class taxonomy & evaluation, ONNX Runtime inference, ByteTrack, camera workers | ⏳ |
 | 4 · Policies & real-time | 18 – 22 | Uniform & proximity engines, evidence pipeline, WebSocket alerts, monitoring & review UI | ⏳ |

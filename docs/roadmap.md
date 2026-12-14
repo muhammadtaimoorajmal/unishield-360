@@ -10,7 +10,7 @@ UniShield 360 is being rebuilt in **30 modules** across **6 phases**. Each modul
 | --- | --- | --- | --- |
 | 1 | Repository bootstrap | Professional layout, cleanup of dead code and unused weights, weights moved to GitHub Releases with checksums, documentation, community files, issue/PR templates | ✅ `v0.1.0` |
 | 2 | Backend architecture | `app/` package, application factory, typed settings and `.env`, structured logging, error handling, lifespan management, health checks | ✅ `v0.2.0` |
-| 3 | Database redesign | PostgreSQL (SQLite for development), constraints and enums enforced in the schema, Alembic migrations, synthetic seed data | ⏳ |
+| 3 | Database redesign | Constraints and enums enforced in the schema, Alembic migrations with automatic upgrade of prototype databases, PostgreSQL-ready models, synthetic seed data | ✅ `v0.3.0` |
 | 4 | Authentication & roles | JWT access/refresh tokens, password hashing, Admin / Faculty / Student permissions on every endpoint | ⏳ |
 | 5 | Quality gates & CI/CD | pytest + coverage, Ruff, mypy, ESLint, GitHub Actions, Dependabot, Docker images published to GitHub Packages | ⏳ |
 | 6 | Frontend foundation | Complete visual redesign: design system, Tailwind CSS, component library, app shell, theming, login screens, typed API client | ⏳ |

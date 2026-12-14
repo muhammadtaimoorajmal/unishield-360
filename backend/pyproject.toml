@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "unishield-backend"
-version = "0.2.0"
+version = "0.3.0"
 description = "UniShield 360 API: campus compliance monitoring, attendance and exam eligibility"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -16,11 +16,15 @@ dependencies = [
     "pydantic>=2.10,<3.0",
     "pydantic-settings>=2.7,<3.0",
     "sqlalchemy>=2.0.36,<2.1",
+    "alembic>=1.14,<2.0",
     "numpy>=2.0,<3.0",
     "opencv-python-headless>=4.10,<5.0",
 ]
 
 [project.optional-dependencies]
+# PostgreSQL driver. Migrations are written for both SQLite and PostgreSQL;
+# PostgreSQL is verified in CI from Module 5 onwards.
+postgres = ["psycopg[binary]>=3.2,<4.0"]
 dev = [
     "pytest>=8.3",
     "pytest-cov>=6.0",
@@ -30,6 +34,9 @@ dev = [
 
 [tool.setuptools.packages.find]
 include = ["app*"]
+
+[tool.setuptools.package-data]
+"app.db.migrations" = ["script.py.mako"]
 
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]

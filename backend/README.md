@@ -9,7 +9,8 @@ backend/
 ├── app/
 │   ├── main.py              Application factory (create_app) and lifespan
 │   ├── core/                Settings, logging, request-ID middleware, error handlers
-│   ├── db/                  Declarative base, engine/session factory, get_db dependency
+│   ├── db/                  Engine/session, column types, migrations runner, demo seed, CLI
+│   │   └── migrations/      Alembic environment and revisions
 │   ├── models/              SQLAlchemy ORM models and enums
 │   ├── schemas/             Pydantic request/response models
 │   ├── services/            Business logic (timetable generation, eligibility)
@@ -18,6 +19,7 @@ backend/
 │       ├── router.py        Aggregates all routers
 │       └── routes/          health, users, violations, attendance, stream
 ├── tests/                   pytest suite (runs with the camera disabled)
+├── alembic.ini              Alembic configuration (for authoring new revisions)
 ├── pyproject.toml           Package metadata, dependencies, pytest/ruff/coverage config
 └── .env.example             Every configuration variable with its default
 ```
@@ -40,6 +42,7 @@ copy .env.example .env            # optional  (macOS/Linux: cp .env.example .env
 ## Running
 
 ```bash
+python -m app.db seed           # optional: synthetic demo data for an empty database
 uvicorn app.main:app --reload
 ```
 
@@ -50,6 +53,18 @@ All paths are resolved from the package location, so the server can be started f
 - Health: <http://127.0.0.1:8000/health/live> and <http://127.0.0.1:8000/health/ready>
 
 The camera is opened in a background thread **after** the server has started, never at import time. If the camera is unavailable the API keeps working, readiness reports `degraded`, and the pipeline retries every `UNISHIELD_CAMERA_RECONNECT_SECONDS`. To run without a camera, set `UNISHIELD_CAMERA_ENABLED=false`.
+
+## Database
+
+The schema is managed with Alembic; pending migrations are applied on startup. A database created by the prototype is detected, backed up (`unishield.db.bak-<timestamp>`), cleaned and upgraded automatically. The full schema, integrity rules and migration workflow are described in [docs/database.md](../docs/database.md).
+
+```bash
+python -m app.db status                 # current and latest schema revision
+python -m app.db upgrade                # apply migrations (backs up SQLite files first)
+python -m app.db seed [--students N]    # synthetic demo data (empty database only)
+python -m app.db seed --reset           # back up, wipe and re-seed (development only)
+alembic revision --autogenerate -m "…"  # author a new migration (then review it)
+```
 
 ## Configuration
 
@@ -62,6 +77,8 @@ Settings are read from environment variables prefixed `UNISHIELD_`, or from `bac
 | `UNISHIELD_LOG_JSON` | `false` | Emit one JSON object per log line |
 | `UNISHIELD_CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Allowed browser origins |
 | `UNISHIELD_DATABASE_URL` | `sqlite:///backend/unishield.db` (absolute) | SQLAlchemy database URL |
+| `UNISHIELD_DATABASE_AUTO_MIGRATE` | `true` | Apply pending migrations on startup |
+| `UNISHIELD_DATABASE_BACKUP_ON_MIGRATE` | `true` | Copy a SQLite file before migrating its data |
 | `UNISHIELD_MEDIA_DIR` | `backend/static` | Evidence snapshots, served at `/static` |
 | `UNISHIELD_MODEL_PATH` | `ml/weights/unishield-yolov8n.onnx` | Detector model |
 | `UNISHIELD_CAMERA_ENABLED` | `true` | Start the video pipeline on startup |
@@ -76,7 +93,7 @@ Settings are read from environment variables prefixed `UNISHIELD_`, or from `bac
 | --- | --- | --- |
 | GET | `/` | Service name, version, environment |
 | GET | `/health/live` | Liveness probe (process is up) |
-| GET | `/health/ready` | Readiness: database, model and camera status (503 only if the database is down) |
+| GET | `/health/ready` | Readiness: database (incl. schema revision), model and camera status; 503 if the database is down or not migrated |
 | GET, POST | `/api/v1/users` | List / create users |
 | GET | `/api/v1/violations` | List violations, newest first (`skip`, `limit`) |
 | POST | `/api/v1/violations/{id}/review?status=` | Set status: `pending`, `confirmed` or `dismissed` |
@@ -107,6 +124,7 @@ pytest                    # full suite; the camera is never opened
 pytest --cov              # with coverage
 ruff check .              # lint
 ruff format --check .     # formatting
+alembic check             # models and migrations agree (after alembic upgrade head)
 ```
 
 Tests that need the real model weights use the `requires_model` marker and are skipped automatically when the weights have not been downloaded.
@@ -116,6 +134,6 @@ Tests that need the real model weights use the `requires_model` marker and are s
 These are tracked in the [project audit](../docs/project-audit.md) and fixed in later modules:
 
 - No authentication yet (Module 4). Do not expose the API on a network.
-- Tables are created with `create_all`; Alembic migrations arrive in Module 3.
+- PostgreSQL is supported by the models and migrations but only verified in CI from Module 5.
 - The detector's garment classes (`Civilian`, `Formal`, `Org Shirt`, `Uniform`) are detected but do not drive policy until the class taxonomy is settled in Module 14.
 - Editing a course regenerates its sessions and discards marked attendance (Module 8).

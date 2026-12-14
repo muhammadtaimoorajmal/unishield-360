@@ -2,7 +2,7 @@
 
 This is a technical audit of the UniShield 360 prototype, carried out on 2026-12-14 before the rebuild began. Every finding was checked against the source code, the database schema, the checkpoint metadata or a runtime check of the model. Each issue is mapped to the roadmap module that resolves it.
 
-> File paths refer to the prototype layout. In Module 1 the weights moved to `ml/weights/` and the dead scripts were removed; in Module 2 the backend was restructured into the `backend/app/` package. The register in §8 records which findings have been resolved since.
+> File paths refer to the prototype layout. In Module 1 the weights moved to `ml/weights/` and the dead scripts were removed; in Module 2 the backend was restructured into the `backend/app/` package; in Module 3 the database gained migrations and constraints. The register in §8 records which findings have been resolved since.
 
 ## 1. Summary
 
@@ -61,9 +61,9 @@ Further pipeline findings:
 - Editing a course deletes and regenerates every session and attendance record for that course, so attendance already marked is lost.
 - Eligibility treats unmarked records in completed sessions, `leave`, and any unrecognised status as *present*. The attendance status is not validated.
 - "Submit & lock" is enforced only in the frontend; the API still accepts changes.
-- Sessions are created with `instructor_id=1` hard-coded.
+- Sessions are created with `instructor_id=1` hard-coded, and user 1 is a student. (Module 3: generated sessions no longer get an instructor, the migration clears references to non-faculty users, and the API only accepts faculty or admin instructors.)
 - Database, model and snapshot paths are relative to the working directory, and there is no configuration via environment variables.
-- Database enums are not enforced (plain string columns), and there are no uniqueness constraints on enrollments or attendance records.
+- Database enums are not enforced (plain string columns), and there are no uniqueness constraints on enrollments or attendance records. SQLite foreign keys are not enabled, so deletes leave orphans behind: the development database held 80 attendance records for sessions that no longer exist. (Fixed in Module 3.)
 - `seed_data.py` referenced columns that no longer exist, and there were no migrations apart from a one-off `ALTER TABLE` script.
 
 ## 6. Frontend
@@ -97,12 +97,12 @@ Further pipeline findings:
 | A-09 | High | Camera opened at import time, no reconnection, MJPEG busy loop | ✅ Module 2 (multi-camera management in Module 17) |
 | A-10 | High | Reviewed violations reappear; filter does nothing | Module 22 |
 | A-11 | Medium | Working-directory-dependent paths, no configuration | ✅ Module 2 |
-| A-12 | Medium | No migrations; enums and uniqueness not enforced | Module 3 |
+| A-12 | Medium | No migrations; enums and uniqueness not enforced | ✅ Module 3 |
 | A-13 | Medium | Hard-coded confidence values | Modules 18–20 |
 | A-14 | Medium | Pixel-only proximity rule | Module 19 |
 | A-15 | Medium | Tailwind classes without Tailwind; static dashboard | Module 6, 26 |
 | A-16 | Medium | Server-side session lock missing | Module 10 |
-| A-17 | Low | Naive UTC timestamps shown as local time | Module 3, 6 |
+| A-17 | Low | Naive UTC timestamps shown as local time | 🟡 Module 3: API returns explicit UTC (`…Z`); frontend display in Module 6 |
 | A-18 | Low | Duplicate code (static mount, `get_db`, schemas) | ✅ Module 2 |
 | A-19 | Low | Unpinned dependencies; unused packages | 🟡 Module 2: bounded version ranges, unused packages dropped; lock files in Module 5 |
 | A-20 | Low | Unused third-party weights and dead scripts | ✅ Module 1 |

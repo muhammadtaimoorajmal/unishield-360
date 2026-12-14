@@ -47,6 +47,11 @@ class Settings(BaseSettings):
     # --- Storage -----------------------------------------------------------
     database_url: str = _sqlite_url(BACKEND_DIR / "unishield.db")
     media_dir: Path = BACKEND_DIR / "static"
+    # Apply pending migrations on startup. Disable in production if migrations run as
+    # a separate deployment step (python -m app.db upgrade).
+    database_auto_migrate: bool = True
+    # Copy a SQLite database file before migrating existing data.
+    database_backup_on_migrate: bool = True
 
     # --- Computer vision ---------------------------------------------------
     model_path: Path = REPO_ROOT / "ml" / "weights" / "unishield-yolov8n.onnx"

@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import date, time
 
 import pytest
+from pydantic import ValidationError
 
 from app.models import ClassSession, Course, Enrollment
 from app.schemas import ScheduleItem
@@ -22,10 +23,26 @@ def test_build_sessions_counts_and_types() -> None:
     assert all(s.course_id == 1 and s.status == "pending" for s in built)
 
 
-def test_build_sessions_unknown_day_falls_back_to_monday() -> None:
-    course = Course(id=1, start_date=date(2026, 1, 5), semester_weeks=1)
-    (only,) = build_sessions(course, [slot("Funday")], [])
-    assert only.date == date(2026, 1, 5)
+def test_schedule_item_normalises_day_names() -> None:
+    assert slot(" sunday ").day_of_week == "Sunday"
+    assert slot("Sunday").day_of_week.offset == 6
+
+
+@pytest.mark.parametrize(
+    ("day", "start", "end"),
+    [("Funday", time(9), time(10)), ("Monday", time(10), time(10)), ("Monday", time(11), time(9))],
+)
+def test_schedule_item_rejects_invalid_slots(day: str, start: time, end: time) -> None:
+    with pytest.raises(ValidationError):
+        ScheduleItem(day_of_week=day, start_time=start, end_time=end)
+
+
+def test_build_sessions_places_each_weekday() -> None:
+    course = Course(id=1, start_date=date(2026, 1, 5), semester_weeks=1)  # a Monday
+    days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    built = build_sessions(course, [slot(day) for day in days], [])
+    assert [s.date for s in built] == [date(2026, 1, 5 + offset) for offset in range(7)]
+    assert all(s.instructor_id is None for s in built)
 
 
 def test_build_sessions_without_start_date() -> None:

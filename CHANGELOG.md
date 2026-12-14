@@ -6,6 +6,39 @@ Each `0.N.0` release corresponds to roadmap module *N* (see [`docs/roadmap.md`](
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-15 · Module 3: Database redesign
+
+### Added
+
+- **Alembic migrations**, applied automatically on startup (`UNISHIELD_DATABASE_AUTO_MIGRATE`) or with `python -m app.db upgrade`. Revision `0001` reproduces the prototype schema; `0002` cleans the data and adds the constraints.
+- **Automatic upgrade of prototype databases**: a database without migration history is detected, backed up (`unishield.db.bak-<timestamp>`), stamped at the baseline and upgraded. Every clean-up step is logged with a row count.
+- **Integrity enforced by the database**: CHECK constraints for every enum and numeric range, NOT NULL on required columns, `UNIQUE (student_id, course_id)` for enrollments and `UNIQUE (session_id, student_id)` for attendance, foreign keys with `ON DELETE CASCADE` (`SET NULL` for session instructors), and indexes for the real query patterns.
+- SQLite connections enable foreign keys, write-ahead logging and a busy timeout. DDL runs in real transactions, so a failed migration changes nothing.
+- `python -m app.db` command line: `status`, `upgrade`, `seed` (synthetic demo data with `DEMO-` roll numbers; refuses a non-empty database unless `--reset`, which backs up first).
+- `GET /health/ready` reports the schema revision and returns 503 when the database has not been migrated.
+- `postgres` extra (`psycopg`). The models and migrations are written for PostgreSQL as well; it is verified in CI from Module 5.
+- [`docs/database.md`](docs/database.md): ER diagram, integrity rules, migration workflow, legacy upgrade and demo data.
+- 38 new tests (124 in total, 97% coverage), including a faithful prototype database with messy data, a downgrade/upgrade round trip, `alembic check`-style model comparison and constraint enforcement.
+
+### Changed
+
+- All stored enum values are lower case. The API validates them with enums: gender, gender allocation, course type, enrollment type, session type and status.
+- Timestamps are returned as explicit UTC (`2026-06-17T18:26:40Z`) instead of naive values.
+- `users.enrollment_date` is renamed `created_at` (also in the API).
+- Course schedules are validated: day names must be real weekdays (case-insensitive) and a slot must end after it starts. Unknown days were previously scheduled on Monday.
+- `instructor_id` is optional when creating a session and must refer to a faculty or admin user. Generated sessions no longer point at user 1.
+- Deleting a course relies on database cascades.
+- The test suite migrates one template database per run and copies it for each test.
+
+### Fixed
+
+- Orphaned and duplicate rows could accumulate because SQLite foreign keys were never enabled; the prototype database held 80 attendance records for deleted sessions (A-12).
+- Sessions referenced a student as their instructor.
+
+### Removed
+
+- `Base.metadata.create_all` at startup, replaced by migrations.
+
 ## [0.2.0] — 2026-12-14 · Module 2: Backend architecture
 
 ### Added
@@ -67,6 +100,7 @@ Each `0.N.0` release corresponds to roadmap module *N* (see [`docs/roadmap.md`](
 - Obsolete scripts: a broken seed script, an ad-hoc migration, scratch test scripts and an empty `test.db`.
 - Orphaned bytecode from deleted classifiers and unused `create-next-app` assets.
 
-[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/muhammadtaimoorajmal/unishield-360/releases/tag/v0.1.0

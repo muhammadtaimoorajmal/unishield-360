@@ -64,6 +64,8 @@ def configure_logging(level: str = "INFO", json_output: bool = False) -> None:
                 "uvicorn.error": {"handlers": ["console"], "level": level, "propagate": False},
                 # Access lines are produced by our middleware instead.
                 "uvicorn.access": {"handlers": [], "level": "WARNING", "propagate": False},
+                # Alembic is chatty at INFO; app.db.migrate logs the summary itself.
+                "alembic": {"level": "WARNING"},
             },
         }
     )

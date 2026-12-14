@@ -30,6 +30,8 @@ ruff check .
 ruff format --check .
 ```
 
+Use `python -m app.db seed` for demo data; never commit or share real student data. Every model change needs an Alembic migration. Follow the workflow in [docs/database.md](docs/database.md#writing-a-new-migration), which ends with `alembic check` reporting no differences.
+
 ## Commit messages
 
 Use [Conventional Commits](https://www.conventionalcommits.org/):

@@ -3,12 +3,16 @@
 from app.models.academic import AttendanceRecord, ClassSession, Course, Enrollment
 from app.models.enums import (
     AttendanceStatus,
-    CourseTypeEnum,
-    GenderEnum,
-    RoleEnum,
-    SessionStatusEnum,
+    CourseType,
+    EnrollmentType,
+    Gender,
+    GenderAllocation,
+    Role,
+    SessionStatus,
+    SessionType,
     ViolationStatus,
     ViolationType,
+    Weekday,
 )
 from app.models.user import User
 from app.models.violation import Violation
@@ -18,13 +22,17 @@ __all__ = [
     "AttendanceStatus",
     "ClassSession",
     "Course",
-    "CourseTypeEnum",
+    "CourseType",
     "Enrollment",
-    "GenderEnum",
-    "RoleEnum",
-    "SessionStatusEnum",
+    "EnrollmentType",
+    "Gender",
+    "GenderAllocation",
+    "Role",
+    "SessionStatus",
+    "SessionType",
     "User",
     "Violation",
     "ViolationStatus",
     "ViolationType",
+    "Weekday",
 ]

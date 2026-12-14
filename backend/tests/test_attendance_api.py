@@ -190,23 +190,60 @@ def test_remove_enrollment_deletes_registers(client: TestClient, course: dict) -
     assert client.delete(f"{BASE}/enrollments/{course['id']}/{student_id}").status_code == 404
 
 
+def session_payload(course_id: int, **overrides: Any) -> dict[str, Any]:
+    payload = {
+        "course_id": course_id,
+        "session_type": "lab",
+        "date": "2026-05-01",
+        "start_time": "10:00:00",
+        "end_time": "11:00:00",
+    }
+    payload.update(overrides)
+    return payload
+
+
 def test_manual_session_respects_enrollment_type(client: TestClient, course: dict) -> None:
     enroll(client, course["id"], "THY", "theory")
     enroll(client, course["id"], "LAB", "lab")
+    faculty = client.post("/api/v1/users", json={"name": "Dr. Lab", "role": "faculty"}).json()
     created = client.post(
-        f"{BASE}/sessions",
-        json={
-            "course_id": course["id"],
-            "instructor_id": 1,
-            "session_type": "lab",
-            "date": "2026-05-01",
-            "start_time": "10:00:00",
-            "end_time": "11:00:00",
-        },
+        f"{BASE}/sessions", json=session_payload(course["id"], instructor_id=faculty["id"])
     )
-    assert created.status_code == 200
+    assert created.status_code == 200, created.text
+    assert created.json()["instructor_id"] == faculty["id"]
     register = client.get(f"{BASE}/sessions/{created.json()['id']}/attendance").json()
     assert [r["student"]["student_roll_no"] for r in register] == ["LAB"]
+
+
+def test_manual_session_without_instructor(client: TestClient, course: dict) -> None:
+    created = client.post(f"{BASE}/sessions", json=session_payload(course["id"]))
+    assert created.status_code == 200, created.text
+    assert created.json()["instructor_id"] is None
+
+
+def test_manual_session_rejects_student_instructor(client: TestClient, course: dict) -> None:
+    enroll(client, course["id"], "S1")
+    student_id = students_by_roll(client, course["id"])["S1"]["id"]
+    response = client.post(
+        f"{BASE}/sessions", json=session_payload(course["id"], instructor_id=student_id)
+    )
+    assert response.status_code == 422
+    assert "faculty" in response.json()["detail"]
+    missing = client.post(f"{BASE}/sessions", json=session_payload(course["id"], instructor_id=999))
+    assert missing.status_code == 404
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"session_type": "seminar"},
+        {"status": "cancelled"},
+        {"start_time": "11:00:00", "end_time": "10:00:00"},
+    ],
+)
+def test_manual_session_validation(client: TestClient, course: dict, overrides: dict) -> None:
+    response = client.post(f"{BASE}/sessions", json=session_payload(course["id"], **overrides))
+    assert response.status_code == 422
 
 
 # --------------------------------------------------------------------------- marking

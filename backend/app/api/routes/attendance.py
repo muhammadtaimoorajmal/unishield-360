@@ -14,8 +14,9 @@ from app.models import (
     ClassSession,
     Course,
     Enrollment,
-    RoleEnum,
-    SessionStatusEnum,
+    EnrollmentType,
+    Role,
+    SessionStatus,
     User,
 )
 from app.schemas import (
@@ -49,7 +50,6 @@ def _get_or_404(db: Session, model: type, object_id: int, label: str) -> Any:
 
 def _course_columns(payload: CourseCreate) -> dict[str, Any]:
     data = payload.model_dump()
-    data["type"] = payload.type.value
     data["theory_schedule"] = [item.model_dump(mode="json") for item in payload.theory_schedule]
     data["lab_schedule"] = [item.model_dump(mode="json") for item in payload.lab_schedule]
     return data
@@ -108,8 +108,7 @@ def update_course(course_id: int, payload: CourseCreate, db: Session = Depends(g
 )
 def delete_course(course_id: int, db: Session = Depends(get_db)) -> MessageResponse:
     course: Course = _get_or_404(db, Course, course_id, "Course")
-    db.query(Enrollment).filter(Enrollment.course_id == course_id).delete(synchronize_session=False)
-    timetable.delete_course_sessions(db, course_id)
+    # Enrollments, sessions and attendance records go with it (ON DELETE CASCADE).
     db.delete(course)
     db.commit()
     return MessageResponse(message="Course deleted successfully")
@@ -117,15 +116,17 @@ def delete_course(course_id: int, db: Session = Depends(get_db)) -> MessageRespo
 
 # --------------------------------------------------------------------------- users
 @router.get("/users", response_model=list[UserRead], summary="List users, optionally by role")
-def list_users_by_role(role: RoleEnum | None = None, db: Session = Depends(get_db)) -> list[User]:
+def list_users_by_role(role: Role | None = None, db: Session = Depends(get_db)) -> list[User]:
     query = db.query(User)
     if role is not None:
-        query = query.filter(User.role == role.value)
+        query = query.filter(User.role == role)
     return query.order_by(User.id).all()
 
 
 # --------------------------------------------------------------------------- enrollment
-def _enroll(db: Session, student_id: int, course_id: int, enrollment_type: str) -> Enrollment:
+def _enroll(
+    db: Session, student_id: int, course_id: int, enrollment_type: EnrollmentType
+) -> Enrollment:
     """Create an enrollment plus unmarked records for every matching existing session."""
     enrollment = Enrollment(
         student_id=student_id, course_id=course_id, enrollment_type=enrollment_type
@@ -175,7 +176,7 @@ def auto_enroll_student(
         student = User(
             name=payload.student_name,
             student_roll_no=payload.roll_no,
-            role=RoleEnum.STUDENT.value,
+            role=Role.STUDENT,
         )
         db.add(student)
         db.flush()
@@ -233,6 +234,12 @@ def remove_enrollment(
 @router.post("/sessions", response_model=ClassSessionRead, summary="Create a single class session")
 def create_session(payload: ClassSessionCreate, db: Session = Depends(get_db)) -> ClassSession:
     _get_or_404(db, Course, payload.course_id, "Course")
+    if payload.instructor_id is not None:
+        instructor: User = _get_or_404(db, User, payload.instructor_id, "Instructor")
+        if instructor.role not in (Role.FACULTY, Role.ADMIN):
+            raise HTTPException(
+                status_code=422, detail="instructor_id must refer to a faculty or admin user"
+            )
     session = ClassSession(**payload.model_dump())
     db.add(session)
     db.flush()
@@ -264,11 +271,11 @@ def list_course_sessions(course_id: int, db: Session = Depends(get_db)) -> list[
 )
 def update_session_status(
     session_id: int,
-    status: SessionStatusEnum = Query(...),
+    status: SessionStatus = Query(...),
     db: Session = Depends(get_db),
 ) -> MessageResponse:
     session: ClassSession = _get_or_404(db, ClassSession, session_id, "Session")
-    session.status = status.value
+    session.status = status
     db.commit()
     return MessageResponse(message=f"Session status updated to {status.value}")
 
@@ -303,7 +310,7 @@ def mark_attendance(
     db: Session = Depends(get_db),
 ) -> MarkAttendanceResponse:
     record: AttendanceRecord = _get_or_404(db, AttendanceRecord, record_id, "Record")
-    record.status = status.value
+    record.status = status
     record.absences_count = 1.0 if status is AttendanceStatus.ABSENT else 0.0
     db.flush()
 
@@ -312,12 +319,12 @@ def mark_attendance(
         db.query(AttendanceRecord)
         .filter(
             AttendanceRecord.session_id == session.id,
-            AttendanceRecord.status == AttendanceStatus.UNMARKED.value,
+            AttendanceRecord.status == AttendanceStatus.UNMARKED,
         )
         .count()
     )
-    if unmarked == 0 and session.status != SessionStatusEnum.COMPLETED.value:
-        session.status = SessionStatusEnum.COMPLETED.value
+    if unmarked == 0 and session.status != SessionStatus.COMPLETED:
+        session.status = SessionStatus.COMPLETED
     db.commit()
     db.refresh(record)
     return MarkAttendanceResponse(record=AttendanceRecordRead.model_validate(record))
