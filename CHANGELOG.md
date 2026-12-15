@@ -39,6 +39,7 @@ Each `0.N.0` release corresponds to roadmap module *N* (see [`docs/roadmap.md`](
 - When a session expires the app returns to the sign-in page and then back to the page the user was on. A signed-out visitor no longer triggers failed session requests.
 - Backend dependency ranges allow OpenCV 5 and SQLAlchemy 2.1 (both tested in CI).
 - Dependabot skips TypeScript 7 and ESLint 10 until the Next.js 16 lint toolchain supports them.
+- Container images are built natively on amd64 and arm64 runners and then merged into one multi-architecture image, instead of emulating arm64 with QEMU (which stalled on the new frontend toolchain). `edge` images from `main` are now multi-architecture too.
 
 ### Fixed
 

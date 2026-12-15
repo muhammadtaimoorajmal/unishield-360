@@ -7,7 +7,7 @@ UniShield 360 ships as two container images, published to the GitHub Container R
 | `ghcr.io/muhammadtaimoorajmal/unishield-360-backend` | FastAPI API, pinned and hash-checked dependencies, the verified detector model. Runs as an unprivileged user; data in `/data` |
 | `ghcr.io/muhammadtaimoorajmal/unishield-360-frontend` | Next.js web app (standalone server). Runs as an unprivileged user |
 
-Tags: `latest` and `X.Y.Z` / `X.Y` for releases (multi-architecture: `linux/amd64` and `linux/arm64`), `edge` for the newest `main` build, and `sha-<commit>` for every build. Release images carry an SBOM and signed build provenance.
+Tags: `latest` and `X.Y.Z` / `X.Y` for releases, `edge` for the newest `main` build, and `sha-<commit>` for every build. Every image is multi-architecture (`linux/amd64` and `linux/arm64`, each built natively) and carries an SBOM and signed build provenance.
 
 ```mermaid
 flowchart LR

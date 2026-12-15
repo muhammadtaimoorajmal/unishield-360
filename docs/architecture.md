@@ -93,7 +93,7 @@ The backend and the web app are shipped as container images and run behind a Cad
 | Workflow | Runs on | What it does |
 | --- | --- | --- |
 | `ci.yml` | every push and pull request | Backend: Ruff, `alembic check`, the test suite on Python 3.13 with locked dependencies (SQLite and PostgreSQL 17) and on Python 3.12 with the newest allowed dependencies; frontend: type-check, lint (zero warnings), production build; Compose file validation |
-| `docker.yml` | `main`, version tags, pull requests touching the images | Builds both images; pushes `edge` from `main` and `X.Y.Z`, `X.Y`, `latest` (amd64 + arm64) from tags, with SBOM and build-provenance attestations |
+| `docker.yml` | `main`, version tags, pull requests touching the images | Builds both images natively on amd64 and arm64 runners and merges them into multi-architecture images: `edge` from `main`, `X.Y.Z`, `X.Y` and `latest` from tags, with SBOM and build-provenance attestations |
 | `codeql.yml` | every push and pull request, weekly | Security analysis of the Python, TypeScript and workflow code |
 | Dependabot | weekly | Grouped updates for pip, npm, GitHub Actions, Docker base images and Compose images |
 
