@@ -6,7 +6,8 @@
  * - Requests that change state echo the readable `unishield_csrf` cookie in the
  *   `X-CSRF-Token` header (double-submit CSRF protection).
  * - When the short-lived access token expires (401), the client refreshes the session
- *   once and retries. If that fails too, the user is sent to the sign-in page.
+ *   once and retries. If that fails too, `SESSION_EXPIRED_EVENT` is dispatched and the
+ *   app returns to the sign-in page.
  */
 
 const CSRF_COOKIE = "unishield_csrf";
@@ -68,6 +69,15 @@ function readCookie(name: string): string | null {
   return null;
 }
 
+/**
+ * Whether the browser holds a session at all. The readable CSRF cookie is issued with
+ * the refresh token, lives exactly as long and is deleted with it, so without it there
+ * is nothing to refresh and no point asking the server.
+ */
+export function hasSession(): boolean {
+  return readCookie(CSRF_COOKIE) !== null;
+}
+
 let refreshInFlight: Promise<boolean> | null = null;
 
 /** Refreshes the session; concurrent callers share one request. */
@@ -84,15 +94,19 @@ export function refreshSession(): Promise<boolean> {
   return refreshInFlight;
 }
 
-/** Sends the browser to the sign-in page, remembering where it was. */
-export function redirectToLogin(): void {
-  if (typeof window === "undefined" || window.location.pathname === "/login") return;
-  const next = window.location.pathname + window.location.search;
-  window.location.assign(`/login?next=${encodeURIComponent(next)}`);
+/** Dispatched on `window` when the session has ended and could not be refreshed. */
+export const SESSION_EXPIRED_EVENT = "unishield:session-expired";
+
+/**
+ * Tells the app the session is gone. The auth provider listens for this and the app
+ * shell then navigates to the sign-in page with the client-side router.
+ */
+function notifySessionExpired(): void {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
 }
 
 type ApiInit = RequestInit & {
-  /** Do not redirect to the sign-in page on a final 401 (used by the session check). */
+  /** Do not end the session on a final 401 (used by the session check itself). */
   noRedirect?: boolean;
 };
 
@@ -115,11 +129,11 @@ export async function apiFetch(path: string, init: ApiInit = {}): Promise<Respon
   let response = await send(path, requestInit);
   if (response.status !== 401 || AUTH_PATHS.includes(path)) return response;
 
-  if (await refreshSession()) {
+  if (hasSession() && (await refreshSession())) {
     // The refresh also rotated the CSRF cookie, which `send` reads again.
     response = await send(path, requestInit);
   }
-  if (response.status === 401 && !noRedirect) redirectToLogin();
+  if (response.status === 401 && !noRedirect) notifySessionExpired();
   return response;
 }
 
@@ -176,6 +190,7 @@ export async function signOut(): Promise<void> {
 
 /** The signed-in user, or null when there is no valid session. */
 export async function fetchCurrentUser(): Promise<CurrentUser | null> {
+  if (!hasSession()) return null;
   const response = await apiFetch("/api/v1/auth/me", { noRedirect: true });
   if (response.status === 401) return null;
   if (!response.ok) throw await errorFrom(response);

@@ -106,7 +106,8 @@ Settings are read from environment variables prefixed `UNISHIELD_`, or from `bac
 | POST | `/api/v1/auth/change-password` | Change your password; signs out every session |
 | GET, POST | `/api/v1/users` | List (`role`, `search`, `skip`, `limit`) / create users; admin only |
 | GET, PATCH | `/api/v1/users/{id}` | Read / update a user, including role, activation and password reset; admin only |
-| GET | `/api/v1/violations` | List violations, newest first (`skip`, `limit`) |
+| GET | `/api/v1/violations` | List violations, newest first (`status`, `type`, `skip`, `limit`) |
+| GET | `/api/v1/violations/summary?since=` | Counts by policy type and status since a time, plus everything still pending (dashboard) |
 | POST | `/api/v1/violations/{id}/review?status=` | Set status: `pending`, `confirmed` or `dismissed` |
 | — | `/api/v1/attendance_module/...` | Courses, enrollment, sessions, marking, eligibility summaries |
 | GET | `/api/v1/attendance/{student_id}` | A student's attendance records |

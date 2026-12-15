@@ -1,0 +1,119 @@
+/** Response shapes of the UniShield 360 API (see the backend's Pydantic schemas). */
+
+import type { Role } from "@/lib/api";
+
+export type Gender = "male" | "female";
+export type EnrollmentType = "theory" | "lab" | "both";
+export type CourseType = "theory" | "lab" | "combined";
+export type GenderAllocation = "male" | "female" | "mixed";
+export type SessionType = "theory" | "lab";
+export type SessionStatus = "pending" | "completed";
+export type AttendanceStatus = "present" | "absent" | "leave" | "unmarked";
+export type ViolationType = "uniform" | "proximity";
+export type ViolationStatus = "pending" | "confirmed" | "dismissed";
+export type Eligibility = "Eligible" | "At Risk" | "Not Eligible";
+
+export type User = {
+  id: number;
+  name: string;
+  role: Role;
+  gender: Gender | null;
+  email: string | null;
+  student_roll_no: string | null;
+  department: string | null;
+  semester: string | null;
+  section: string | null;
+  is_active: boolean;
+  can_sign_in: boolean;
+  last_login_at: string | null;
+  created_at: string;
+  /** Only on course-roster responses. */
+  enrollment_type?: EnrollmentType | null;
+};
+
+export type ScheduleSlot = { day_of_week: string; start_time: string; end_time: string };
+
+export type Course = {
+  id: number;
+  course_code: string;
+  name: string;
+  type: CourseType;
+  gender_allocation: GenderAllocation;
+  total_credit_hours: number;
+  theory_credit_hours: number;
+  lab_credit_hours: number;
+  theory_weekly_hours: number;
+  lab_weekly_hours: number;
+  semester_weeks: number;
+  semester_name: string | null;
+  start_date: string | null;
+  instructor: string | null;
+  theory_schedule: ScheduleSlot[];
+  lab_schedule: ScheduleSlot[];
+};
+
+export type ClassSession = {
+  id: number;
+  course_id: number;
+  date: string;
+  start_time: string;
+  end_time: string;
+  session_type: SessionType;
+  status: SessionStatus;
+};
+
+export type AttendanceRecord = {
+  id: number;
+  status: AttendanceStatus;
+  student: User;
+};
+
+export type CourseAttendanceSummary = {
+  course: string;
+  course_code: string;
+  instructor: string;
+  total_conducted: number;
+  attended: number;
+  absent: number;
+  percentage: number;
+  eligibility: Eligibility;
+  pending_sessions: number;
+};
+
+export type StudentSummary = {
+  student: { id: number; name: string; roll_no: string | null };
+  courses: CourseAttendanceSummary[];
+};
+
+export type Violation = {
+  id: number;
+  timestamp: string;
+  type: ViolationType;
+  camera_id: string;
+  snapshot_path: string | null;
+  snapshot_url: string | null;
+  confidence_score: number | null;
+  status: ViolationStatus;
+  details: string | null;
+  reviewed_by_id: number | null;
+  reviewed_at: string | null;
+};
+
+export type ViolationSummary = {
+  since: string;
+  pending: number;
+  total: number;
+  by_type: Record<ViolationType, number>;
+  by_status: Record<ViolationStatus, number>;
+};
+
+export type ComponentHealth = {
+  status: "ok" | "degraded" | "down" | "disabled";
+  detail: string | null;
+};
+
+export type Readiness = {
+  status: "ok" | "degraded" | "down";
+  version: string;
+  components: Record<string, ComponentHealth>;
+};

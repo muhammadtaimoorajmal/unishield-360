@@ -1,0 +1,354 @@
+"use client";
+
+import { KeyRound, Pencil, Plus, Search, ShieldCheck, Users } from "lucide-react";
+import { type FormEvent, useMemo, useState } from "react";
+import { toast } from "sonner";
+
+import { useCurrentUser } from "@/components/auth/AuthProvider";
+import { Badge, type BadgeTone } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Dialog, DialogFormFooter } from "@/components/ui/dialog";
+import { Avatar, PageHeader } from "@/components/ui/display";
+import { Callout, EmptyState, ErrorState, Skeleton } from "@/components/ui/feedback";
+import { Field, Input, Select } from "@/components/ui/form";
+import { Segmented } from "@/components/ui/segmented";
+import { ROLE_LABELS } from "@/lib/access";
+import { type Role, apiJson, errorMessage } from "@/lib/api";
+import { timeAgo } from "@/lib/format";
+import type { Gender, User } from "@/lib/types";
+import { useApiQuery } from "@/lib/use-api";
+
+type RoleFilter = Role | "all";
+
+const NO_USERS: User[] = [];
+
+const ROLE_TONE: Record<Role, BadgeTone> = { admin: "primary", faculty: "info", security: "warning", student: "neutral" };
+
+export function UserManagement() {
+  const me = useCurrentUser();
+  const users = useApiQuery<User[]>("/api/v1/users?limit=500");
+  const [role, setRole] = useState<RoleFilter>("all");
+  const [search, setSearch] = useState("");
+  const [editor, setEditor] = useState<{ open: boolean; user: User | null }>({ open: false, user: null });
+
+  const all = users.data ?? NO_USERS;
+  const count = (value: Role) => all.filter((u) => u.role === value).length;
+  const visible = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return all
+      .filter((u) => role === "all" || u.role === role)
+      .filter((u) => !term || [u.name, u.email ?? "", u.student_roll_no ?? ""].some((v) => v.toLowerCase().includes(term)));
+  }, [all, role, search]);
+
+  const onSaved = (saved: User) => {
+    users.mutate((current) => {
+      const list = current ?? [];
+      return list.some((u) => u.id === saved.id) ? list.map((u) => (u.id === saved.id ? saved : u)) : [...list, saved];
+    });
+    setEditor({ open: false, user: null });
+  };
+
+  return (
+    <>
+      <PageHeader
+        title="Users & access"
+        description="Accounts and roles. Administrators manage everything, faculty run attendance, security officers review camera events, and students see their own attendance."
+        actions={
+          <Button onClick={() => setEditor({ open: true, user: null })}>
+            <Plus />
+            New user
+          </Button>
+        }
+      />
+
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <Segmented
+          label="Role"
+          value={role}
+          onChange={setRole}
+          options={[
+            { value: "all", label: "Everyone", count: all.length },
+            { value: "admin", label: "Admins", count: count("admin") },
+            { value: "faculty", label: "Faculty", count: count("faculty") },
+            { value: "security", label: "Security", count: count("security") },
+            { value: "student", label: "Students", count: count("student") },
+          ]}
+        />
+        <div className="relative w-full sm:w-72">
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <Input
+            type="search"
+            aria-label="Search users"
+            placeholder="Search name, email or roll no."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="pl-9"
+          />
+        </div>
+      </div>
+
+      <Card className="overflow-hidden">
+        {users.error && !users.data ? (
+          <ErrorState message={users.error} onRetry={users.reload} className="m-5" />
+        ) : users.loading ? (
+          <div className="space-y-2 p-5">
+            {Array.from({ length: 8 }, (_, i) => (
+              <Skeleton key={i} className="h-11" />
+            ))}
+          </div>
+        ) : visible.length === 0 ? (
+          <EmptyState className="m-5" icon={<Users />} title="No matching users" description="Try another role or search." />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[760px] text-sm">
+              <thead>
+                <tr className="border-b border-border bg-surface-muted/60 text-left text-xs text-muted-foreground">
+                  <th scope="col" className="px-5 py-2.5 font-medium">User</th>
+                  <th scope="col" className="px-3 py-2.5 font-medium">Role</th>
+                  <th scope="col" className="px-3 py-2.5 font-medium">Sign-in</th>
+                  <th scope="col" className="px-3 py-2.5 font-medium">Last active</th>
+                  <th scope="col" className="px-5 py-2.5 text-right font-medium">
+                    <span className="sr-only">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {visible.map((user) => (
+                  <tr key={user.id} className="hover:bg-surface-muted/50">
+                    <td className="px-5 py-2.5">
+                      <div className="flex items-center gap-3">
+                        <Avatar name={user.name} className="size-8" />
+                        <div className="min-w-0">
+                          <p className="truncate font-medium">
+                            {user.name}
+                            {user.id === me.id && <span className="ml-1.5 text-xs font-normal text-muted-foreground">(you)</span>}
+                          </p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            {user.email ?? (user.student_roll_no ? <span className="font-mono">{user.student_roll_no}</span> : "No email")}
+                          </p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <Badge tone={ROLE_TONE[user.role]}>{ROLE_LABELS[user.role]}</Badge>
+                    </td>
+                    <td className="px-3 py-2.5">
+                      {!user.is_active ? (
+                        <Badge tone="danger" dot>Deactivated</Badge>
+                      ) : user.can_sign_in ? (
+                        <Badge tone="success" dot>Enabled</Badge>
+                      ) : (
+                        <Badge>No password</Badge>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5 text-muted-foreground">
+                      {user.last_login_at ? (
+                        <time dateTime={user.last_login_at}>{timeAgo(user.last_login_at)}</time>
+                      ) : (
+                        "Never"
+                      )}
+                    </td>
+                    <td className="px-5 py-2.5 text-right">
+                      <Button variant="ghost" size="sm" onClick={() => setEditor({ open: true, user })}>
+                        <Pencil />
+                        Edit
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      <Dialog
+        open={editor.open}
+        onClose={() => setEditor({ open: false, user: null })}
+        title={editor.user ? `Edit ${editor.user.name}` : "New user"}
+        description={
+          editor.user
+            ? "Changing the role, deactivating or resetting the password signs the user out everywhere."
+            : "Give an email and a password to let the user sign in."
+        }
+      >
+        {editor.open && (
+          <UserForm
+            key={editor.user?.id ?? "new"}
+            user={editor.user}
+            isSelf={editor.user?.id === me.id}
+            onCancel={() => setEditor({ open: false, user: null })}
+            onSaved={onSaved}
+          />
+        )}
+      </Dialog>
+    </>
+  );
+}
+
+type FormState = {
+  name: string;
+  email: string;
+  role: Role;
+  gender: Gender | "";
+  student_roll_no: string;
+  department: string;
+  semester: string;
+  section: string;
+  is_active: boolean;
+  password: string;
+};
+
+function UserForm({
+  user,
+  isSelf,
+  onCancel,
+  onSaved,
+}: {
+  user: User | null;
+  isSelf: boolean;
+  onCancel: () => void;
+  onSaved: (user: User) => void;
+}) {
+  const [form, setForm] = useState<FormState>({
+    name: user?.name ?? "",
+    email: user?.email ?? "",
+    role: user?.role ?? "student",
+    gender: user?.gender ?? "",
+    student_roll_no: user?.student_roll_no ?? "",
+    department: user?.department ?? "",
+    semester: user?.semester ?? "",
+    section: user?.section ?? "",
+    is_active: user?.is_active ?? true,
+    password: "",
+  });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }));
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setError(null);
+    setSaving(true);
+    const blankToNull = (value: string) => (value.trim() === "" ? null : value.trim());
+    const body: Record<string, unknown> = {
+      name: form.name.trim(),
+      email: blankToNull(form.email),
+      role: form.role,
+      gender: form.gender || null,
+      student_roll_no: form.role === "student" ? blankToNull(form.student_roll_no) : null,
+      department: blankToNull(form.department),
+      semester: blankToNull(form.semester),
+      section: blankToNull(form.section),
+    };
+    if (form.password) body.password = form.password;
+    if (user) body.is_active = form.is_active;
+    try {
+      const saved = await apiJson<User>(user ? `/api/v1/users/${user.id}` : "/api/v1/users", {
+        method: user ? "PATCH" : "POST",
+        body: JSON.stringify(body),
+      });
+      toast.success(user ? "User updated" : "User created", { description: saved.name });
+      onSaved(saved);
+    } catch (err) {
+      setError(errorMessage(err));
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
+      {error && <Callout tone="danger">{error}</Callout>}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Full name" className="sm:col-span-2">
+          <Input required value={form.name} onChange={(e) => set("name", e.target.value)} />
+        </Field>
+        <Field label="Email" aside="Needed to sign in">
+          <Input type="email" autoComplete="off" value={form.email} onChange={(e) => set("email", e.target.value)} />
+        </Field>
+        <Field label="Role" hint={isSelf ? "You cannot change your own role." : undefined}>
+          <Select value={form.role} onChange={(e) => set("role", e.target.value as Role)} disabled={isSelf}>
+            {(Object.keys(ROLE_LABELS) as Role[]).map((value) => (
+              <option key={value} value={value}>
+                {ROLE_LABELS[value]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Gender">
+          <Select value={form.gender} onChange={(e) => set("gender", e.target.value as Gender | "")}>
+            <option value="">Not recorded</option>
+            <option value="male">Male</option>
+            <option value="female">Female</option>
+          </Select>
+        </Field>
+        <Field label="Department" aside="Optional">
+          <Input value={form.department} onChange={(e) => set("department", e.target.value)} />
+        </Field>
+        {form.role === "student" && (
+          <>
+            <Field label="Roll number">
+              <Input className="font-mono" value={form.student_roll_no} onChange={(e) => set("student_roll_no", e.target.value)} />
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Semester" aside="Optional">
+                <Input value={form.semester} onChange={(e) => set("semester", e.target.value)} />
+              </Field>
+              <Field label="Section" aside="Optional">
+                <Input value={form.section} onChange={(e) => set("section", e.target.value)} />
+              </Field>
+            </div>
+          </>
+        )}
+      </div>
+
+      <div className="rounded-lg border border-border p-4">
+        <p className="flex items-center gap-2 text-sm font-medium">
+          <KeyRound className="size-4 text-muted-foreground" aria-hidden="true" />
+          {user ? "Reset password" : "Password"}
+        </p>
+        <p className="mt-0.5 mb-3 text-xs text-muted-foreground">
+          At least 10 characters. {user ? "Leave empty to keep the current password." : "Leave empty to create a record without sign-in."}
+        </p>
+        <Input
+          type="password"
+          autoComplete="new-password"
+          aria-label={user ? "New password" : "Password"}
+          value={form.password}
+          onChange={(e) => set("password", e.target.value)}
+        />
+      </div>
+
+      {user && (
+        <label className="flex items-start gap-3 rounded-lg border border-border p-4">
+          <input
+            type="checkbox"
+            className="mt-0.5 size-4 accent-[var(--primary)]"
+            checked={form.is_active}
+            disabled={isSelf}
+            onChange={(e) => set("is_active", e.target.checked)}
+          />
+          <span>
+            <span className="flex items-center gap-2 text-sm font-medium">
+              <ShieldCheck className="size-4 text-muted-foreground" aria-hidden="true" />
+              Account active
+            </span>
+            <span className="mt-0.5 block text-xs text-muted-foreground">
+              {isSelf ? "You cannot deactivate your own account." : "Deactivated users cannot sign in; their records are kept."}
+            </span>
+          </span>
+        </label>
+      )}
+
+      <DialogFormFooter>
+        <Button variant="secondary" onClick={onCancel} disabled={saving}>
+          Cancel
+        </Button>
+        <Button type="submit" loading={saving}>
+          {user ? "Save changes" : "Create user"}
+        </Button>
+      </DialogFormFooter>
+    </form>
+  );
+}

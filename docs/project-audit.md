@@ -100,7 +100,7 @@ Further pipeline findings:
 | A-12 | Medium | No migrations; enums and uniqueness not enforced | ✅ Module 3 |
 | A-13 | Medium | Hard-coded confidence values | Modules 18–20 |
 | A-14 | Medium | Pixel-only proximity rule | Module 19 |
-| A-15 | Medium | Tailwind classes without Tailwind; static dashboard | Module 6, 26 |
+| A-15 | Medium | Tailwind classes without Tailwind; static dashboard | ✅ Module 6: Tailwind CSS 4 design system; the dashboard shows live events, today's counts and system health (analytics in Module 26) |
 | A-16 | Medium | Server-side session lock missing | Module 10 |
 | A-17 | Low | Naive UTC timestamps shown as local time | 🟡 Module 3: API returns explicit UTC (`…Z`); frontend display in Module 6 |
 | A-18 | Low | Duplicate code (static mount, `get_db`, schemas) | ✅ Module 2 |

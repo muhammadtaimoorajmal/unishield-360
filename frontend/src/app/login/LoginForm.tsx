@@ -1,13 +1,14 @@
 "use client";
 
+import { ArrowRight, Eye, EyeOff, TriangleExclamationPoint } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { type FormEvent, useEffect, useState } from "react";
 
 import { useAuth } from "@/components/auth/AuthProvider";
+import { Button } from "@/components/ui/button";
+import { Field, Input, Label } from "@/components/ui/form";
 import { safeNextPath } from "@/lib/access";
 import { errorMessage } from "@/lib/api";
-
-import styles from "./Login.module.css";
 
 export function LoginForm() {
   const auth = useAuth();
@@ -15,6 +16,7 @@ export function LoginForm() {
   const next = safeNextPath(useSearchParams().get("next"));
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -37,48 +39,60 @@ export function LoginForm() {
   };
 
   return (
-    <form className={styles.form} onSubmit={(event) => void handleSubmit(event)} noValidate>
-      <label className={styles.label} htmlFor="email">
-        Email
-      </label>
-      <input
-        id="email"
-        className={styles.input}
-        type="email"
-        autoComplete="username"
-        required
-        value={email}
-        onChange={(event) => setEmail(event.target.value)}
-        disabled={submitting}
-      />
-
-      <label className={styles.label} htmlFor="password">
-        Password
-      </label>
-      <input
-        id="password"
-        className={styles.input}
-        type="password"
-        autoComplete="current-password"
-        required
-        value={password}
-        onChange={(event) => setPassword(event.target.value)}
-        disabled={submitting}
-      />
-
+    <form className="mt-8 flex flex-col gap-5" onSubmit={(event) => void handleSubmit(event)} noValidate>
       {error && (
-        <p className={styles.error} role="alert">
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-lg border border-danger/25 bg-danger/6 px-3.5 py-3 text-sm text-danger"
+        >
+          <TriangleExclamationPoint className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           {error}
-        </p>
+        </div>
       )}
 
-      <button
-        type="submit"
-        className={`btn btn-primary ${styles.submit}`}
-        disabled={submitting || !email || !password}
-      >
+      <Field label="Email">
+        <Input
+          type="email"
+          autoComplete="username"
+          placeholder="name@university.edu"
+          required
+          autoFocus
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+          disabled={submitting}
+          className="h-10"
+        />
+      </Field>
+
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="password">Password</Label>
+        <div className="relative">
+          <Input
+            id="password"
+            type={showPassword ? "text" : "password"}
+            autoComplete="current-password"
+            required
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            disabled={submitting}
+            className="h-10 pr-10"
+          />
+          <button
+            type="button"
+            onClick={() => setShowPassword((value) => !value)}
+            className="absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-surface-muted hover:text-foreground"
+            aria-label={showPassword ? "Hide password" : "Show password"}
+            aria-pressed={showPassword}
+          >
+            {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+          </button>
+        </div>
+      </div>
+
+      <Button type="submit" size="lg" loading={submitting} disabled={!email || !password} className="mt-1 w-full">
         {submitting ? "Signing in…" : "Sign in"}
-      </button>
+        {!submitting && <ArrowRight />}
+      </Button>
     </form>
   );
 }

@@ -48,6 +48,7 @@ MATRIX: list[tuple[str, str, dict | None, frozenset[Role]]] = [
     ("GET", f"{ATT}/sessions/999/attendance", None, STAFF),
     ("PUT", f"{ATT}/attendance/999?status=present", None, STAFF),
     ("GET", "/api/v1/violations", None, MONITORING),
+    ("GET", "/api/v1/violations/summary?since=2026-01-01T00:00:00Z", None, MONITORING),
     ("POST", "/api/v1/violations/999/review?status=confirmed", None, MONITORING),
     ("GET", "/api/v1/video_feed", None, MONITORING),
     ("GET", "/api/v1/media/violations/missing.jpg", None, MONITORING),

@@ -20,7 +20,7 @@ from app.schemas.common import (
 )
 from app.schemas.course import CourseCreate, CourseRead, ScheduleItem
 from app.schemas.user import UserCreate, UserRead, UserUpdate
-from app.schemas.violation import ViolationRead
+from app.schemas.violation import ViolationRead, ViolationSummary
 
 __all__ = [
     "ApiInfo",
@@ -48,4 +48,5 @@ __all__ = [
     "UserRead",
     "UserUpdate",
     "ViolationRead",
+    "ViolationSummary",
 ]

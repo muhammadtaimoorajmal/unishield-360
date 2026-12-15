@@ -15,11 +15,13 @@ AI-powered campus platform: real-time uniform-compliance and policy monitoring w
 [![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](backend/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)](backend/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)](frontend/)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind%20CSS-4-06B6D4?logo=tailwindcss&logoColor=white)](frontend/)
 [![YOLOv8](https://img.shields.io/badge/YOLOv8-custom%20trained-00FFFF)](ml/)
 [![ONNX](https://img.shields.io/badge/ONNX-runtime%20model-005CED?logo=onnx&logoColor=white)](ml/)
 
 [Overview](#-overview) •
 [Features](#-features) •
+[Screenshots](#-screenshots) •
 [Architecture](#-architecture) •
 [Quick Start](#-quick-start) •
 [Model](#-the-model) •
@@ -55,11 +57,31 @@ Every rule is configurable per institution and can be switched off, and every ca
 | 🎽 **Uniform compliance (men only)** | White shirt + grey/black trousers for male students; other combinations flagged with snapshot evidence | 🟡 Prototype: class decoding fixed in v0.2.0; garment classes pending the taxonomy review ([audit §4](docs/project-audit.md#4-computer-vision-pipeline)) |
 | 📋 **Attendance management** | Courses, automatic N-week timetable generation, theory/lab enrollment, per-session marking | 🟢 Working (manual marking) |
 | 🎓 **Exam eligibility** | Per-course and per-component attendance percentage with eligibility bands | 🟢 Working (correctness fixes planned) |
-| 🧑‍💼 **Security review** | Confirm or dismiss flagged events with snapshot evidence; the reviewer and time are recorded | 🟡 Basic |
+| 🧑‍💼 **Security review** | Review queue with evidence viewer, status and policy filters; confirm, dismiss or reopen with undo; the reviewer and time are recorded | 🟢 Working (v0.6.0) |
 | 🙂 **Face-recognition attendance** | Automatic attendance from classroom cameras, with an instructor review queue for low-confidence matches | ⚪ Planned (Modules 23–25) |
 | 🔐 **Authentication & roles** | Sign-in with Argon2id passwords, rotating refresh tokens in HttpOnly cookies, CSRF and brute-force protection; Admin / Faculty / Security / Student permissions on every endpoint ([details](docs/authentication.md)) | 🟢 Working (v0.4.0) |
 | ⚡ **Real-time alerts** | WebSocket push of new events to the dashboard | ⚪ Planned (Module 21) |
+| 🖥 **Web app** | Role-aware dashboard, live monitoring, review queue, attendance workspace, student directory, user management; light and dark themes; works on phones ([frontend](frontend/README.md)) | 🟢 Working (v0.6.0) |
 | 🐳 **Containerized deployment** | Signed multi-architecture images on GitHub Packages; one-command Compose stack with PostgreSQL and an HTTPS-capable proxy ([guide](docs/deployment.md)) | 🟢 Working (v0.5.0) |
+
+## 📸 Screenshots
+
+All screenshots use the synthetic demo data from `python -m app.db seed`; no real students appear.
+
+| Security dashboard | Review queue |
+| --- | --- |
+| ![Dashboard with today's gender-mixing and uniform alerts, latest events and system health](docs/images/dashboard.png) | ![Review queue with evidence cards to confirm or dismiss](docs/images/review-queue.png) |
+| **Exam eligibility** | **Dark theme** |
+| ![Course eligibility table with eligible, at-risk and not-eligible bands](docs/images/eligibility.png) | ![The dashboard in the dark theme](docs/images/dashboard-dark.png) |
+
+<details>
+<summary>Sign-in page and the student view on a phone</summary>
+
+| Sign in | Student, on a phone |
+| --- | --- |
+| ![Sign-in page](docs/images/login.png) | <img src="docs/images/student-mobile.png" alt="A student's attendance and eligibility on a phone" width="300"> |
+
+</details>
 
 ## 🏗 Architecture
 
@@ -99,7 +121,7 @@ The target architecture covers authentication, PostgreSQL, a separate video work
 
 | Layer | Technologies |
 | --- | --- |
-| **Frontend** | Next.js 16 (App Router), React 19, TypeScript |
+| **Frontend** | Next.js 16 (App Router, Turbopack), React 19, TypeScript, Tailwind CSS 4, Lucide icons, Sonner |
 | **Backend** | Python 3.12+, FastAPI, SQLAlchemy 2, Alembic, Pydantic 2 / pydantic-settings, PyJWT, Argon2, pytest, Ruff |
 | **Computer vision** | OpenCV, YOLOv8n (custom-trained, exported to ONNX), centroid tracking (ByteTrack planned) |
 | **Model training** | Ultralytics YOLOv8 on Google Colab ([details](ml/README.md)) |
@@ -122,7 +144,10 @@ unishield-360/
 │   ├── tests/               pytest suite
 │   └── pyproject.toml       Dependencies and tool configuration
 ├── frontend/                Next.js web application
-│   └── src/                 App Router pages, auth provider and app shell, typed API client
+│   └── src/
+│       ├── app/             Pages: dashboard, monitoring, review queue, attendance, students, users, account
+│       ├── components/      Design system (ui/), app shell, auth, theme, brand
+│       └── lib/             Typed API client, data hooks, formatting, access rules
 ├── ml/                      Machine-learning workspace
 │   ├── weights/             Model weights (downloaded, not committed) + checksums
 │   └── tools/               Dataset collection utilities
@@ -225,7 +250,7 @@ The rebuild is split into **6 phases and 30 modules**. Every module is a tagged 
 
 | Phase | Modules | Focus | Status |
 | --- | --- | --- | --- |
-| 1 · Foundation | 1 – 6 | Repository, backend architecture, database & migrations, auth, CI/CD & Docker, frontend redesign foundation | 🔄 In progress (Modules 1–5 ✅) |
+| 1 · Foundation | 1 – 6 | Repository, backend architecture, database & migrations, auth, CI/CD & Docker, frontend redesign foundation | ✅ Complete |
 | 2 · Academic core | 7 – 12 | People, semesters & timetables, enrollment, attendance, eligibility, reports | ⏳ |
 | 3 · AI / ML | 13 – 17 | Reproducible training, class taxonomy & evaluation, ONNX Runtime inference, ByteTrack, camera workers | ⏳ |
 | 4 · Policies & real-time | 18 – 22 | Uniform & proximity engines, evidence pipeline, WebSocket alerts, monitoring & review UI | ⏳ |

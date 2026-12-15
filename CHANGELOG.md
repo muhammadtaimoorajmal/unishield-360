@@ -6,21 +6,52 @@ Each `0.N.0` release corresponds to roadmap module *N* (see [`docs/roadmap.md`](
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-12-15 · Module 6: Frontend redesign
+
+### Added
+
+- **Design system** built on Tailwind CSS v4, through Next.js 16's native Turbopack loader (`@tailwindcss/turbopack`). Semantic colour tokens (OKLCH) for surfaces, text, status colours and each policy type, with shadows, animations and the Geist typefaces. Motion is reduced when the operating system asks for it.
+- **Light and dark themes**, plus a "System" option that follows the operating system. The choice is saved in the browser and applied before the first paint, so pages never flash the wrong theme.
+- **Component library** (`src/components/ui/`): buttons, cards, badges, form fields with accessible labels and errors, native modal dialogs with a promise-based confirmation, segmented controls with keyboard navigation, popovers and menus, stat cards, progress rings and bars, skeletons, empty and error states, and toast notifications.
+- **Application shell**: a sidebar grouped into Monitoring, Academics and Administration that shows only what the signed-in role may open. It collapses on desktop (remembered per browser) and becomes a drawer on phones. The Review queue badge shows the pending-event count, and a system-status indicator (administrators and security officers) reports the camera, model and database.
+- **Role-aware dashboard**:
+  - Monitoring roles see today's gender-mixing and uniform alerts, the events awaiting review, the latest events with evidence thumbnails, and system health.
+  - Faculty see their courses.
+  - Students see their attendance and exam eligibility in each course.
+- **Review queue**: evidence cards filtered by status (awaiting review, confirmed, dismissed) and by policy, a full-size evidence viewer, and confirm, dismiss and reopen, each with an undo.
+- **Live monitoring**: the camera feed with automatic reconnection, full-screen view, pipeline status, the active policies and the overlay legend.
+- **Attendance workspace**:
+  - Course directory; create and edit courses, including the weekly timetable.
+  - Sessions grouped by week, with a class register (present/absent, "mark remaining present", submit and unlock).
+  - Roster management.
+  - Exam-eligibility table with band filters, theory/lab split and search.
+  - Deep links to a course (`/attendance?course=ID`).
+- **Students directory** with search, a gender filter and a per-course attendance summary.
+- **Users & access** (administrators): role tabs, search, and creating and editing accounts. An administrator cannot deactivate or demote their own account.
+- **My account**: profile, theme, and password change.
+- Branded sign-in page, "not found" page and error page.
+- API: `GET /api/v1/violations` filters by `status` and `type`, and `GET /api/v1/violations/summary?since=` returns counts by policy and status for the dashboard.
+
+### Changed
+
+- Next.js 16.5 and React 19.3.
+- The old per-page CSS modules and the hard-coded inline styles are gone; every page uses the design system.
+- When a session expires the app returns to the sign-in page and then back to the page the user was on. A signed-out visitor no longer triggers failed session requests.
+- Backend dependency ranges allow OpenCV 5 and SQLAlchemy 2.1 (both tested in CI).
+- Dependabot skips TypeScript 7 and ESLint 10 until the Next.js 16 lint toolchain supports them.
+
+### Fixed
+
+- Tailwind utility classes used by the old pages had no effect, because Tailwind was never installed (A-15).
+- Password hints in the web app now match the server's policy (at least 10 characters).
+- `docker compose up` no longer creates a new anonymous volume each time: the backend's `/data` directory is now the named volume `backend-data`.
+
 ### Security
 
 - Resolved every open code-scanning alert:
   - The failed sign-in log line strips line breaks from the client-supplied email address and IP, so a crafted value cannot forge log entries.
   - `python -m app.db seed` no longer prints the demo password; it points to the README instead.
   - Every GitHub Action is pinned to a full commit SHA (with its release in a comment); Dependabot keeps the pins current.
-
-### Fixed
-
-- `docker compose up` no longer creates a new anonymous volume each time: the backend's `/data` directory is now the named volume `backend-data`.
-
-### Changed
-
-- Backend dependency ranges allow OpenCV 5 and SQLAlchemy 2.1 (both tested in CI).
-- Dependabot skips TypeScript 7 and ESLint 10 until the Next.js 16 lint toolchain supports them.
 
 ## [0.5.0] — 2026-12-15 · Module 5: Quality gates, CI/CD & Docker
 
@@ -179,7 +210,8 @@ Each `0.N.0` release corresponds to roadmap module *N* (see [`docs/roadmap.md`](
 - Obsolete scripts: a broken seed script, an ad-hoc migration, scratch test scripts and an empty `test.db`.
 - Orphaned bytecode from deleted classifiers and unused `create-next-app` assets.
 
-[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.2.0...v0.3.0

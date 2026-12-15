@@ -1,25 +1,20 @@
 import type { Role } from "@/lib/api";
 
-export type NavItem = { href: string; label: string; roles: readonly Role[] };
+export const EVERYONE: readonly Role[] = ["admin", "faculty", "security", "student"];
+export const MONITORING: readonly Role[] = ["admin", "security"];
+export const STAFF: readonly Role[] = ["admin", "faculty"];
+export const ADMIN: readonly Role[] = ["admin"];
 
-const EVERYONE: readonly Role[] = ["admin", "faculty", "security", "student"];
-const MONITORING: readonly Role[] = ["admin", "security"];
-const STAFF: readonly Role[] = ["admin", "faculty"];
-
-/** Sidebar entries, in order. Each page is also guarded by the same roles. */
-export const NAV_ITEMS: readonly NavItem[] = [
-  { href: "/", label: "Dashboard", roles: EVERYONE },
-  { href: "/cameras", label: "Live Cameras", roles: MONITORING },
-  { href: "/violations", label: "Violations", roles: MONITORING },
-  { href: "/attendance", label: "Attendance", roles: STAFF },
-];
-
-const ROUTE_ROLES: Record<string, readonly Role[]> = {
+/**
+ * Roles allowed on each page (by path prefix). The API enforces the same rules; this
+ * only decides what the interface offers. Pages not listed are open to every role.
+ */
+export const ROUTE_ROLES: Record<string, readonly Role[]> = {
   "/cameras": MONITORING,
   "/violations": MONITORING,
   "/attendance": STAFF,
   "/students": STAFF,
-  "/admin": ["admin"],
+  "/admin": ADMIN,
 };
 
 export const ROLE_LABELS: Record<Role, string> = {
@@ -29,12 +24,24 @@ export const ROLE_LABELS: Record<Role, string> = {
   student: "Student",
 };
 
-/** Whether `role` may open the page at `pathname`. The API enforces the same rules. */
-export function canAccess(role: Role, pathname: string): boolean {
-  const match = Object.keys(ROUTE_ROLES).find(
+function routePrefix(pathname: string): string | undefined {
+  return Object.keys(ROUTE_ROLES).find(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
   );
-  return match === undefined || ROUTE_ROLES[match].includes(role);
+}
+
+/** Whether `role` may open the page at `pathname`. */
+export function canAccess(role: Role, pathname: string): boolean {
+  const prefix = routePrefix(pathname);
+  return prefix === undefined || ROUTE_ROLES[prefix].includes(role);
+}
+
+export function isMonitoring(role: Role): boolean {
+  return MONITORING.includes(role);
+}
+
+export function isStaff(role: Role): boolean {
+  return STAFF.includes(role);
 }
 
 /** A same-site path to return to after signing in; anything else falls back to "/". */
@@ -42,6 +49,12 @@ export function safeNextPath(next: string | null): string {
   if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return "/";
   if (next === "/login" || next.startsWith("/login?")) return "/";
   return next;
+}
+
+/** The sign-in page, returning to `next` afterwards. */
+export function loginPath(next: string): string {
+  const target = safeNextPath(next);
+  return target === "/" ? "/login" : `/login?next=${encodeURIComponent(target)}`;
 }
 
 export function initials(name: string): string {

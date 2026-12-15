@@ -1,33 +1,79 @@
-# UniShield 360 — Frontend
+# UniShield 360 — Web app
 
-The Next.js web application for UniShield 360. It covers the campus overview dashboard, the live camera view, the policy-violation review queue and attendance management.
-
-> A complete redesign (design system, authentication, typed API client) is planned for **Module 6**. See the [roadmap](../docs/roadmap.md).
+The UniShield 360 web application. Security officers use it to watch the cameras and review flagged events. Faculty use it to run attendance and track exam eligibility, students to check where they stand, and administrators to manage accounts.
 
 ## Stack
 
-- [Next.js 16](https://nextjs.org) (App Router) and React 19
-- TypeScript (strict mode)
-- CSS Modules with a global theme (`src/app/globals.css`)
+- [Next.js 16](https://nextjs.org) (App Router, Turbopack) and React 19, TypeScript in strict mode
+- [Tailwind CSS 4](https://tailwindcss.com) through Next.js's native Turbopack loader (`@tailwindcss/turbopack`). There is no PostCSS or Tailwind config file; the theme lives in `src/app/globals.css`
+- [Lucide](https://lucide.dev) icons, [Sonner](https://sonner.emilkowal.ski) toasts, `class-variance-authority` and `tailwind-merge` for component variants
+- Geist and Geist Mono typefaces through `next/font`
 
 ## Pages
 
-| Route | Page | Backend connection |
-| --- | --- | --- |
-| `/` | Campus overview | Static (live statistics in Module 26) |
-| `/cameras` | Live surveillance stream | `GET /api/v1/video_feed` (MJPEG) |
-| `/violations` | Policy violation review | `GET /api/v1/violations`, `POST /api/v1/violations/{id}/review` |
-| `/attendance` | Courses, rosters, attendance and eligibility | `/api/v1/attendance_module/*` |
+Every page is behind sign-in, and the navigation shows only what the signed-in role may open. The backend enforces the same rules on every request.
+
+| Route | Page | Roles | Backend |
+| --- | --- | --- | --- |
+| `/login` | Sign in | Everyone | `/api/v1/auth/*` |
+| `/` | Dashboard. Monitoring roles: today's gender-mixing and uniform alerts, events awaiting review, latest events, system health. Faculty: their courses. Students: attendance and eligibility per course | All | `/api/v1/violations/summary`, `/api/v1/violations`, `/health/ready`, attendance endpoints |
+| `/cameras` | Live monitoring: annotated camera feed with reconnect and full screen, pipeline status, active policies | Admin, security | `/api/v1/video_feed` |
+| `/violations` | Review queue: filter by status and policy, view evidence, confirm, dismiss or reopen (with undo) | Admin, security | `/api/v1/violations`, `/api/v1/media/*` |
+| `/attendance` | Courses, weekly timetables, class registers, rosters and exam eligibility. `?course=ID` opens a course | Admin, faculty | `/api/v1/attendance_module/*` |
+| `/students` | Student directory with a per-course attendance summary | Admin, faculty | `/api/v1/attendance_module/*` |
+| `/admin` | Users & access: create and edit accounts, roles, activation and password resets | Admin | `/api/v1/users` |
+| `/account` | Profile, theme and password change | All | `/api/v1/auth/*` |
+
+## Source layout
+
+```text
+src/
+├── app/                    Routes (App Router). Each page is a server component that sets
+│                           the page title and renders a client component for the UI.
+│   └── attendance/_components/   The attendance workspace, split by tab
+├── components/
+│   ├── ui/                 Design system: Button, Card, Badge, form fields, Dialog and
+│   │                       useConfirm, Segmented, Popover, StatCard, ProgressRing, Skeleton…
+│   ├── layout/             App shell: sidebar, top bar, system status, user menu, navigation
+│   ├── auth/               AuthProvider: session state, sign-in and sign-out
+│   ├── theme/              Theme toggle
+│   ├── events/             Evidence image
+│   └── brand/              Logo
+└── lib/
+    ├── api.ts              Fetch wrapper: cookies, CSRF header, one silent token refresh
+    ├── use-api.ts          useApiQuery: loading and error state, polling while the tab is visible
+    ├── access.ts           Roles allowed on each route, safe redirects after sign-in
+    ├── types.ts            API response types
+    ├── labels.ts           Display names and colours for event types, statuses and eligibility
+    ├── format.ts           Dates, relative times and percentages
+    └── theme.ts            Light, dark and system theme preference
+```
+
+## Design system
+
+Colours are semantic tokens (`background`, `surface`, `foreground`, `muted-foreground`, `primary`, `success`, `warning`, `danger`, plus `mixing` and `uniform` for the two policies), defined in OKLCH for the light and dark themes in `globals.css` and exposed to Tailwind with `@theme`. Use the tokens (`bg-surface`, `text-muted-foreground`) rather than raw palette colours, so every component works in both themes.
+
+The theme choice is stored in `localStorage` and applied by a small inline script before the first paint, so pages never flash the wrong theme.
 
 ## Development
 
-The backend must be running at `http://127.0.0.1:8000` (see the root [README](../README.md#-quick-start)).
+Start the backend first (see the root [README](../README.md#-quick-start)), then:
 
 ```bash
 npm install
-npm run dev      # http://localhost:3000
-npm run lint     # ESLint
-npm run build    # production build
+npm run dev        # http://localhost:3000
 ```
+
+Open the app on `localhost`, not `127.0.0.1`: the session cookies are tied to the API's host name, which defaults to the host the app was opened from on port 8000. To use another API address, copy [`.env.example`](.env.example) to `.env.local` and set `NEXT_PUBLIC_API_URL`.
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Development server with Turbopack |
+| `npm run typecheck` | TypeScript, no output |
+| `npm run lint` | ESLint; any warning fails |
+| `npm run build` | Production build (standalone server) |
+| `npm start` | Serve the production build |
+
+CI runs the type check, lint and build on every push. The Docker image (`Dockerfile`) builds the standalone server; see the [deployment guide](../docs/deployment.md).
 
 > **Note for AI coding agents:** this project uses Next.js 16, which has breaking changes compared with earlier versions. Read [`AGENTS.md`](AGENTS.md) before changing code.

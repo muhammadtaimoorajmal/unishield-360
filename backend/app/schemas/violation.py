@@ -39,3 +39,15 @@ class ViolationRead(BaseModel):
     def snapshot_url(self) -> str | None:
         """Where the evidence image can be fetched (requires a monitoring role)."""
         return media_url(self.snapshot_path)
+
+
+class ViolationSummary(BaseModel):
+    """Event counts since a point in time, plus everything still awaiting review."""
+
+    since: datetime
+    #: Events awaiting review, whenever they happened.
+    pending: int
+    #: Events since ``since``.
+    total: int
+    by_type: dict[ViolationType, int]
+    by_status: dict[ViolationStatus, int]

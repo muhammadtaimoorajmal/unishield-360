@@ -1,24 +1,65 @@
 "use client";
 
-import Link from "next/link";
+import { Lock, Menu, PanelLeftClose, PanelLeftOpen, RotateCw, X } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { useAuth } from "@/components/auth/AuthProvider";
-import { NAV_ITEMS, ROLE_LABELS, canAccess, initials } from "@/lib/access";
-import { redirectToLogin } from "@/lib/api";
+import { LogoMark } from "@/components/brand/Logo";
+import { Button, ButtonLink } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/feedback";
+import { ROLE_LABELS, canAccess, isMonitoring, loginPath } from "@/lib/access";
+import type { CurrentUser } from "@/lib/api";
+import { cn } from "@/lib/cn";
+import { onEventsChanged } from "@/lib/events";
+import { startOfTodayIso } from "@/lib/format";
+import type { Readiness, ViolationSummary } from "@/lib/types";
+import { useApiQuery } from "@/lib/use-api";
 
-import styles from "./AppShell.module.css";
+import { Sidebar } from "./Sidebar";
+import { SystemStatus } from "./SystemStatus";
+import { UserMenu } from "./UserMenu";
+import { pageTitle } from "./navigation";
 
 const PUBLIC_PATHS = new Set(["/login"]);
+const SIDEBAR_KEY = "unishield-sidebar-collapsed";
+const SIDEBAR_EVENT = "unishield-sidebar";
 
-function FullScreen({ children }: { children: React.ReactNode }) {
-  return <div className={styles.screenCenter}>{children}</div>;
+// Desktop sidebar width preference, shared through localStorage.
+function subscribeSidebar(onChange: () => void) {
+  window.addEventListener(SIDEBAR_EVENT, onChange);
+  return () => window.removeEventListener(SIDEBAR_EVENT, onChange);
+}
+function readSidebarCollapsed(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+function setSidebarCollapsed(collapsed: boolean) {
+  try {
+    localStorage.setItem(SIDEBAR_KEY, collapsed ? "1" : "0");
+  } catch {
+    // Not persisted in private mode.
+  }
+  window.dispatchEvent(new Event(SIDEBAR_EVENT));
+}
+
+function Splash({ children }: { children?: React.ReactNode }) {
+  return (
+    <div className="grid min-h-dvh place-items-center bg-background px-6">
+      <div className="flex flex-col items-center gap-5 text-center">
+        <LogoMark className="size-11" />
+        {children ?? <Spinner label="Loading UniShield 360" />}
+      </div>
+    </div>
+  );
 }
 
 /**
- * Application frame: sidebar, top bar and the session gate. Pages render only for a
- * signed-in user who is allowed to open them; everyone else is sent to sign in.
+ * Application frame: the session gate, the sidebar and the top bar. Pages render only
+ * for a signed-in user who may open them; everyone else is sent to sign in.
  */
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -27,103 +68,162 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isPublic = PUBLIC_PATHS.has(pathname);
 
   useEffect(() => {
-    if (!isPublic && auth.status === "anonymous") redirectToLogin();
-  }, [auth.status, isPublic]);
+    if (isPublic || auth.status !== "anonymous") return;
+    // After an explicit sign-out start fresh; after an expired session come back here.
+    router.replace(auth.signedOut ? "/login" : loginPath(window.location.pathname + window.location.search));
+  }, [auth, isPublic, router]);
 
   if (isPublic) return <>{children}</>;
 
   if (auth.status === "error") {
     return (
-      <FullScreen>
-        <p>{auth.error}</p>
-        <button type="button" className="btn btn-primary" onClick={() => void auth.reload()}>
+      <Splash>
+        <div className="max-w-sm">
+          <p className="text-sm font-semibold">Cannot reach UniShield</p>
+          <p className="mt-1 text-sm text-muted-foreground">{auth.error}</p>
+        </div>
+        <Button variant="secondary" onClick={() => void auth.reload()}>
+          <RotateCw />
           Try again
-        </button>
-      </FullScreen>
+        </Button>
+      </Splash>
     );
   }
 
-  if (auth.status !== "authenticated") {
-    return (
-      <FullScreen>
-        <div className={styles.spinner} role="status" aria-label="Loading" />
-      </FullScreen>
-    );
-  }
-
-  const { user } = auth;
-  const allowed = canAccess(user.role, pathname);
-
-  const handleSignOut = async () => {
-    await auth.signOut();
-    router.replace("/login");
-  };
+  if (auth.status !== "authenticated") return <Splash />;
 
   return (
-    <div className="app-layout">
-      <aside className="sidebar">
-        <div className="sidebar-header">
-          <svg
-            width="24"
-            height="24"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-          </svg>
-          UniShield 360
-        </div>
-        <nav className="sidebar-nav" aria-label="Main">
-          {NAV_ITEMS.filter((item) => item.roles.includes(user.role)).map((item) => {
-            const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`nav-item ${active ? styles.navActive : ""}`}
-                aria-current={active ? "page" : undefined}
-              >
-                {item.label}
-              </Link>
-            );
-          })}
-        </nav>
+    <Workspace user={auth.user} pathname={pathname} onSignOut={auth.signOut}>
+      {children}
+    </Workspace>
+  );
+}
+
+function Workspace({
+  user,
+  pathname,
+  onSignOut,
+  children,
+}: {
+  user: CurrentUser;
+  pathname: string;
+  onSignOut: () => Promise<void>;
+  children: React.ReactNode;
+}) {
+  const collapsed = useSyncExternalStore(subscribeSidebar, readSidebarCollapsed, () => false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const monitoring = isMonitoring(user.role);
+  const [since] = useState(startOfTodayIso);
+
+  const health = useApiQuery<Readiness>(monitoring || user.role === "admin" ? "/health/ready" : null, {
+    refreshMs: 30_000,
+  });
+  const events = useApiQuery<ViolationSummary>(
+    monitoring ? `/api/v1/violations/summary?since=${encodeURIComponent(since)}` : null,
+    { refreshMs: 15_000 },
+  );
+  const reloadEvents = events.reload;
+  useEffect(() => onEventsChanged(reloadEvents), [reloadEvents]);
+
+  const allowed = canAccess(user.role, pathname);
+
+  return (
+    <div className="min-h-dvh bg-background">
+      {/* Desktop sidebar */}
+      <aside
+        className={cn(
+          "fixed inset-y-0 left-0 z-30 hidden border-r border-sidebar-border transition-[width] duration-200 lg:block",
+          collapsed ? "w-[72px]" : "w-64",
+        )}
+      >
+        <Sidebar
+          role={user.role}
+          collapsed={collapsed}
+          pendingEvents={events.data?.pending}
+          version={health.data?.version}
+        />
       </aside>
 
-      <div className="main-content">
-        <header className="topbar">
-          <div className={styles.topbarInner}>
-            <div className={styles.userMeta}>
-              <span className={styles.userName}>{user.name}</span>
-              <span className={styles.userRole}>{ROLE_LABELS[user.role]}</span>
-            </div>
-            <div className={styles.avatar} aria-hidden="true">
-              {initials(user.name)}
-            </div>
-            <button type="button" className={styles.signOut} onClick={() => void handleSignOut()}>
-              Sign out
-            </button>
+      {/* Mobile drawer */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation">
+          <button
+            type="button"
+            className="absolute inset-0 animate-fade-in bg-black/50"
+            aria-label="Close navigation"
+            onClick={() => setMobileOpen(false)}
+          />
+          <div className="relative h-full w-72 max-w-[85vw] animate-slide-up shadow-overlay">
+            <Sidebar
+              role={user.role}
+              collapsed={false}
+              pendingEvents={events.data?.pending}
+              version={health.data?.version}
+              onNavigate={() => setMobileOpen(false)}
+            />
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="absolute top-4 right-3 text-sidebar-foreground hover:bg-sidebar-accent hover:text-white"
+              onClick={() => setMobileOpen(false)}
+              aria-label="Close navigation"
+            >
+              <X />
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <div className={cn("flex min-h-dvh flex-col transition-[padding] duration-200", collapsed ? "lg:pl-[72px]" : "lg:pl-64")}>
+        <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center gap-3 border-b border-border bg-background/80 px-4 backdrop-blur-md sm:px-6">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="-ml-1.5 lg:hidden"
+            onClick={() => setMobileOpen(true)}
+            aria-label="Open navigation"
+          >
+            <Menu />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="-ml-2 hidden lg:inline-flex"
+            onClick={() => setSidebarCollapsed(!collapsed)}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          >
+            {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+          </Button>
+          <p className="truncate text-sm font-semibold">{pageTitle(pathname)}</p>
+
+          <div className="ml-auto flex items-center gap-2">
+            {(monitoring || user.role === "admin") && <SystemStatus health={health.data} error={health.error} />}
+            <UserMenu user={user} onSignOut={() => void onSignOut()} />
           </div>
         </header>
-        <main className="content-area">
-          {allowed ? (
-            children
-          ) : (
-            <div className={styles.noAccess}>
-              <h1>No access</h1>
-              <p>Your role ({ROLE_LABELS[user.role]}) cannot open this page.</p>
-              <Link href="/" className="btn btn-primary">
-                Back to dashboard
-              </Link>
-            </div>
-          )}
+
+        <main className="mx-auto w-full max-w-[1440px] flex-1 animate-fade-in px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          {allowed ? children : <NoAccess role={user.role} />}
         </main>
       </div>
+    </div>
+  );
+}
+
+function NoAccess({ role }: { role: CurrentUser["role"] }) {
+  return (
+    <div className="mx-auto flex max-w-md flex-col items-center py-20 text-center">
+      <span className="grid size-12 place-items-center rounded-xl bg-surface-muted ring-1 ring-border">
+        <Lock className="size-5 text-muted-foreground" aria-hidden="true" />
+      </span>
+      <h1 className="mt-5 text-lg font-semibold">You don&apos;t have access to this page</h1>
+      <p className="mt-1.5 text-sm text-muted-foreground">
+        Your role ({ROLE_LABELS[role]}) cannot open it. Ask an administrator if you need access.
+      </p>
+      <ButtonLink href="/" variant="secondary" className="mt-6">
+        Back to dashboard
+      </ButtonLink>
     </div>
   );
 }

@@ -2,7 +2,7 @@
 
 This document describes the system **as it is today** and the **target architecture** the rebuild is moving towards. It is updated as modules land.
 
-## Current architecture (v0.5.0)
+## Current architecture (v0.6.0)
 
 ```mermaid
 flowchart TB
@@ -38,17 +38,21 @@ flowchart TB
 
     subgraph WEB["Next.js frontend"]
         P0[Sign-in · session gate · role-aware navigation]
-        P1[Dashboard — static]
-        P2[Live cameras — MJPEG img]
-        P3[Violations — polls every 5 s]
-        P4[Attendance — full CRUD]
+        P1[Dashboard — event summary, latest events, health]
+        P2[Live monitoring — MJPEG with reconnect]
+        P3[Review queue — filters, evidence, undo]
+        P4[Attendance — courses, registers, eligibility]
+        P5[Students · Users & access · My account]
     end
 
     P0 -->|cookies + CSRF header| AUTH
+    P1 --> REST
+    P1 --> HEALTH
     P2 --> MJPEG
     P3 --> REST
     P3 --> MEDIA
     P4 --> REST
+    P5 --> REST
 ```
 
 ### Backend package layout

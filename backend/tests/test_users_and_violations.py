@@ -88,3 +88,55 @@ def test_live_alerts_socket_echoes(client: TestClient) -> None:
     with client.websocket_connect("/ws/live-alerts") as socket:
         socket.send_text("ping")
         assert socket.receive_text() == "Message text was: ping"
+
+
+def test_violations_can_be_filtered_by_status_and_type(client: TestClient, db: Session) -> None:
+    uniform = _violation(db, 1)
+    _violation(db, 2, "proximity")
+    reviewed = _violation(db, 3, "proximity")
+    reviewed.status = "confirmed"
+    db.commit()
+
+    def ids(**params: str) -> list[int]:
+        return [v["id"] for v in client.get("/api/v1/violations", params=params).json()]
+
+    assert len(ids()) == 3
+    assert ids(type="uniform") == [uniform.id]
+    assert reviewed.id not in ids(status="pending")
+    assert ids(status="confirmed", type="proximity") == [reviewed.id]
+    assert client.get("/api/v1/violations", params={"status": "maybe"}).status_code == 422
+    assert client.get("/api/v1/violations", params={"type": "other"}).status_code == 422
+
+
+def test_violation_summary_counts_since_a_moment(client: TestClient, db: Session) -> None:
+    _violation(db, 0)  # 12:00 UTC: before the period
+    _violation(db, 30)
+    _violation(db, 40, "proximity")
+    old_pending = _violation(db, 50, "proximity")
+    old_pending.timestamp = datetime(2025, 12, 31, 8, 0)
+    confirmed = _violation(db, 45, "proximity")
+    confirmed.status = "confirmed"
+    db.commit()
+
+    response = client.get("/api/v1/violations/summary", params={"since": "2026-01-01T12:10:00Z"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 3
+    assert body["by_type"] == {"uniform": 1, "proximity": 2}
+    assert body["by_status"] == {"pending": 2, "confirmed": 1, "dismissed": 0}
+    # Pending counts every event awaiting review, however old.
+    assert body["pending"] == 4
+
+    # An offset is honoured: 17:10+05:00 is 12:10 UTC.
+    shifted = client.get(
+        "/api/v1/violations/summary", params={"since": "2026-01-01T17:10:00+05:00"}
+    ).json()
+    assert shifted["total"] == 3
+    assert client.get("/api/v1/violations/summary").status_code == 422
+
+
+def test_violation_summary_with_no_events(client: TestClient) -> None:
+    body = client.get("/api/v1/violations/summary", params={"since": "2026-01-01T00:00:00Z"}).json()
+    assert body["pending"] == 0
+    assert body["total"] == 0
+    assert body["by_type"] == {"uniform": 0, "proximity": 0}

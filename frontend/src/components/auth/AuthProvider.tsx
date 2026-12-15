@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 
 import {
   type CurrentUser,
+  SESSION_EXPIRED_EVENT,
   errorMessage,
   fetchCurrentUser,
   signIn as apiSignIn,
@@ -13,7 +14,7 @@ import {
 type AuthState =
   | { status: "loading"; user: null; error: null }
   | { status: "authenticated"; user: CurrentUser; error: null }
-  | { status: "anonymous"; user: null; error: null }
+  | { status: "anonymous"; user: null; error: null; /** The user signed out on purpose. */ signedOut?: boolean }
   | { status: "error"; user: null; error: string };
 
 type AuthContextValue = AuthState & {
@@ -22,14 +23,14 @@ type AuthContextValue = AuthState & {
   reload: () => Promise<void>;
 };
 
+const ANONYMOUS: AuthState = { status: "anonymous", user: null, error: null };
+
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 async function loadSession(): Promise<AuthState> {
   try {
     const user = await fetchCurrentUser();
-    return user
-      ? { status: "authenticated", user, error: null }
-      : { status: "anonymous", user: null, error: null };
+    return user ? { status: "authenticated", user, error: null } : ANONYMOUS;
   } catch (error) {
     return { status: "error", user: null, error: errorMessage(error) };
   }
@@ -49,8 +50,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     void loadSession().then((next) => {
       if (active) setState(next);
     });
+    // Any API call that finds the session gone (and cannot refresh it) ends it here;
+    // the app shell then returns to the sign-in page.
+    const onExpired = () => setState(ANONYMOUS);
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
     return () => {
       active = false;
+      window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
     };
   }, []);
 
@@ -62,7 +68,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(async () => {
     await apiSignOut();
-    setState({ status: "anonymous", user: null, error: null });
+    setState({ status: "anonymous", user: null, error: null, signedOut: true });
   }, []);
 
   const value = useMemo(() => ({ ...state, signIn, signOut, reload }), [state, signIn, signOut, reload]);
@@ -73,4 +79,11 @@ export function useAuth(): AuthContextValue {
   const context = useContext(AuthContext);
   if (!context) throw new Error("useAuth must be used inside <AuthProvider>");
   return context;
+}
+
+/** The signed-in user; only for components rendered inside the app shell. */
+export function useCurrentUser(): CurrentUser {
+  const auth = useAuth();
+  if (auth.status !== "authenticated") throw new Error("useCurrentUser needs a signed-in user");
+  return auth.user;
 }
