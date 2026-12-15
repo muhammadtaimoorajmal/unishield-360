@@ -6,6 +6,12 @@ Each `0.N.0` release corresponds to roadmap module *N* (see [`docs/roadmap.md`](
 
 ## [Unreleased]
 
+## [0.6.1] — 2026-12-15 · Release images
+
+### Fixed
+
+- The v0.6.0 release did not publish a web-app image: building it for arm64 under QEMU emulation stalled on the new Next.js/Turbopack and Tailwind toolchain. Container images are now built natively on amd64 and arm64 runners and merged into one multi-architecture image, and `edge` images from `main` are multi-architecture too. No application changes.
+
 ## [0.6.0] — 2026-12-15 · Module 6: Frontend redesign
 
 ### Added
@@ -39,7 +45,6 @@ Each `0.N.0` release corresponds to roadmap module *N* (see [`docs/roadmap.md`](
 - When a session expires the app returns to the sign-in page and then back to the page the user was on. A signed-out visitor no longer triggers failed session requests.
 - Backend dependency ranges allow OpenCV 5 and SQLAlchemy 2.1 (both tested in CI).
 - Dependabot skips TypeScript 7 and ESLint 10 until the Next.js 16 lint toolchain supports them.
-- Container images are built natively on amd64 and arm64 runners and then merged into one multi-architecture image, instead of emulating arm64 with QEMU (which stalled on the new frontend toolchain). `edge` images from `main` are now multi-architecture too.
 
 ### Fixed
 
@@ -211,7 +216,8 @@ Each `0.N.0` release corresponds to roadmap module *N* (see [`docs/roadmap.md`](
 - Obsolete scripts: a broken seed script, an ad-hoc migration, scratch test scripts and an empty `test.db`.
 - Orphaned bytecode from deleted classifiers and unused `create-next-app` assets.
 
-[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.3.0...v0.4.0
