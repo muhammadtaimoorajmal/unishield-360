@@ -77,10 +77,10 @@ Further pipeline findings:
 ## 7. Security, privacy and fairness
 
 - Inferring gender from appearance and enforcing a "mixing" policy is a sensitive use of computer vision. Errors fall unevenly across clothing styles, body types, skin tones and lighting conditions. Model output must only ever produce flags for human review.
-- The live camera stream and evidence snapshots are reachable without authentication.
+- The live camera stream and evidence snapshots are reachable without authentication. *(Fixed in Module 4: admin and security roles only.)*
 - The development database contains personal data (student names and roll numbers). It is excluded from version control.
 - Planned biometric features need explicit consent, encrypted template storage, retention limits and a non-biometric alternative.
-- Violation reviews record no reviewer identity or reason, so there is no audit trail.
+- Violation reviews record no reviewer identity or reason, so there is no audit trail. *(Module 4 records the reviewer and time; reasons and a full audit log arrive in Module 22.)*
 
 ## 8. Issue register
 
@@ -89,7 +89,7 @@ Further pipeline findings:
 | A-01 | Critical | 3-class assumption against a 7-class model | 🟡 Module 2: all 7 classes decoded, garment classes marked *policy pending*; full fix in Modules 14–15 |
 | A-02 | Critical | Course edit wipes attendance | Module 8 |
 | A-03 | Critical | Eligibility counts unmarked/invalid statuses as present | 🟡 Module 2: invalid statuses rejected; counting rules fixed in Modules 10–11 |
-| A-04 | Critical | No authentication / authorisation | Module 4 |
+| A-04 | Critical | No authentication / authorisation | ✅ Module 4 |
 | A-05 | High | Snapshot filename collisions | ✅ Module 2 |
 | A-06 | High | `POST /users` always fails | ✅ Module 2 |
 | A-07 | High | Unverified training metrics / possible leakage | Module 14 |

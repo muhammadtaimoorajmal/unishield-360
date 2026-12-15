@@ -1,0 +1,116 @@
+# Authentication and access control
+
+UniShield 360 handles CCTV evidence, attendance records and, later, biometric data. Every API endpoint except the health checks requires a signed-in user, and every user can do only what their role allows. This document explains how sign-in works, what each role may do, and how to operate it in production.
+
+## Roles
+
+| Role | Who | Can do |
+| --- | --- | --- |
+| `admin` | IT office, system owners | Everything: manage users and the course catalogue, all attendance work, cameras and policy events |
+| `faculty` | Instructors | Rosters, enrollment, class sessions, attendance marking, students' eligibility |
+| `security` | Campus security and discipline staff | Live cameras, evidence images, reviewing uniform and gender-mixing events |
+| `student` | Students | Their own attendance and eligibility |
+
+Monitoring (cameras and policy events) and academic work (attendance) are deliberately separate: faculty do not see CCTV evidence, and security staff do not see attendance.
+
+### Endpoint permissions
+
+| Endpoints | admin | faculty | security | student |
+| --- | :-: | :-: | :-: | :-: |
+| `GET /`, `/health/*` (public) | ✅ | ✅ | ✅ | ✅ |
+| `/api/v1/auth/*` (own session and password) | ✅ | ✅ | ✅ | ✅ |
+| `GET /api/v1/attendance_module/courses` | ✅ | ✅ | ✅ | ✅ |
+| Course create, update, delete | ✅ | — | — | — |
+| `/api/v1/users` (user administration) | ✅ | — | — | — |
+| Rosters, enrollment, sessions, marking, `attendance_module/users` | ✅ | ✅ | — | — |
+| `GET …/students/{id}/summary`, `GET /api/v1/attendance/{id}` | ✅ | ✅ | — | own record only |
+| `/api/v1/violations`, review | ✅ | — | ✅ | — |
+| `/api/v1/video_feed`, `/api/v1/media/*`, `WS /ws/live-alerts` | ✅ | — | ✅ | — |
+
+Unauthenticated requests receive `401`; signed-in users without permission receive `403`. The rules are enforced by the API (`app/api/deps.py`). The web app hides pages a role cannot use, but it is not the security boundary.
+
+## How sign-in works
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant A as API
+    participant D as Database
+    B->>A: POST /api/v1/auth/login {email, password}
+    A->>D: verify Argon2id hash, store SHA-256 of a new refresh token
+    A-->>B: access token (JSON) + cookies: access (HttpOnly), refresh (HttpOnly), csrf (readable)
+    B->>A: API calls with cookies (+ X-CSRF-Token on writes)
+    Note over B,A: 15 minutes later the access token expires
+    B->>A: POST /api/v1/auth/refresh (refresh cookie)
+    A->>D: revoke the old refresh token, store the new one (same family)
+    A-->>B: new access, refresh and csrf cookies
+```
+
+- **Passwords** are hashed with **Argon2id**. Hashes made with older parameters are upgraded at the next sign-in. Passwords must be 10–128 characters, use at least four different characters, and must not contain the user's name or the local part of their email.
+- **Access tokens** are signed JWTs (HS256) valid for 15 minutes (`UNISHIELD_ACCESS_TOKEN_MINUTES`). They contain only the user ID; the user is loaded from the database on every request, so deactivating an account or changing a role takes effect immediately.
+- **Refresh tokens** are random 256-bit values valid for 7 days (`UNISHIELD_REFRESH_TOKEN_DAYS`). Only their SHA-256 hash is stored. Each refresh **rotates** the token. If a token that was already used is presented again, the entire session family is revoked: whoever stole the token and the real user are both signed out.
+- **Sign-out** revokes the refresh token. **Changing a password**, an administrator **resetting** it, or **deactivating** an account revokes every session of that user.
+
+### Browser sessions and CSRF
+
+The web app never stores tokens in JavaScript-readable storage. Tokens live in cookies:
+
+| Cookie | Flags | Purpose |
+| --- | --- | --- |
+| `unishield_access` | HttpOnly, SameSite=Lax, path `/` | Access token; also lets `<img>` tags load evidence and the MJPEG stream |
+| `unishield_refresh` | HttpOnly, SameSite=Strict, path `/api/v1/auth` | Refresh token, sent only to the auth endpoints |
+| `unishield_csrf` | readable, SameSite=Lax | CSRF token the web app echoes in `X-CSRF-Token` |
+
+Cookies are marked `Secure` in production (`UNISHIELD_COOKIE_SECURE`, default on when `UNISHIELD_ENVIRONMENT=production`).
+
+Requests authenticated by cookie that change state (`POST`, `PUT`, `PATCH`, `DELETE`) must carry the CSRF header (double-submit pattern). API clients may instead send `Authorization: Bearer <access token>`; bearer requests need no CSRF header because browsers never add them automatically.
+
+The live-alerts WebSocket accepts a bearer header or the access cookie. A cookie is accepted only when the handshake's `Origin` is one of `UNISHIELD_CORS_ORIGINS`, which prevents cross-site WebSocket hijacking. Rejected sockets are closed with code `4401`.
+
+### Brute-force protection
+
+After `UNISHIELD_LOGIN_MAX_ATTEMPTS` (5) failed sign-ins within `UNISHIELD_LOGIN_WINDOW_SECONDS` (15 minutes), further attempts for that account, or from that IP address, receive `429 Too Many Requests` with a `Retry-After` header. A successful sign-in clears the account counter. Failed and successful sign-ins are logged.
+
+The limiter is held in memory per API process. Deployments with several API processes get a shared limiter with Redis in Module 21.
+
+### Other protections
+
+- Evidence images are no longer a public static folder. They are served by `GET /api/v1/media/{path}` to admins and security officers only, with path-traversal protection, an image-type allowlist and `Cache-Control: private`.
+- Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin` and a `Permissions-Policy` that disables camera, microphone and geolocation access for the API origin.
+- Unknown emails and wrong passwords produce the same response and take the same time, so sign-in cannot be used to discover accounts.
+
+## Operating it
+
+### First administrator
+
+```bash
+cd backend
+python -m app.db create-admin --email it-office@university.edu --name "IT Office"
+```
+
+The command prompts for the password twice (or reads it from standard input with `--password-stdin`, for scripts). Running it for an existing email turns that account into an active administrator with the new password and signs out its sessions, which is also the recovery procedure for a locked-out administrator.
+
+Administrators then create other accounts with `POST /api/v1/users` (a user-management screen arrives in Module 7). Users without a password, such as imported students, exist for attendance but cannot sign in.
+
+### Demo accounts
+
+`python -m app.db seed` creates four demo accounts that share the password `UniShield-Demo-2026`:
+
+| Role | Email |
+| --- | --- |
+| admin | `admin@example.edu` |
+| faculty | `faculty@example.edu` |
+| security | `security@example.edu` |
+| student | `student@example.edu` |
+
+They exist for demonstrations only. Never seed a production database, or pass `--no-accounts` if you must.
+
+### Production checklist
+
+1. Set `UNISHIELD_ENVIRONMENT=production`.
+2. Set `UNISHIELD_SECRET_KEY` to a random value of at least 32 characters. The server refuses to start in production without one. Generate it with `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Changing the key signs everybody out.
+3. Serve the API and the web app over HTTPS, preferably from the same site (for example `https://unishield.university.edu` and `https://unishield.university.edu/api`, or `api.` and `app.` subdomains of the same domain), so the SameSite cookies work.
+4. Set `UNISHIELD_CORS_ORIGINS` to the exact web-app origin and, for the web app, `NEXT_PUBLIC_API_URL` to the API base URL.
+5. Create the first administrator with `create-admin`; do not seed demo data.
+
+Outside production, an unset secret key is replaced by a random key at startup, with a warning. Everyone is then signed out whenever the server restarts.

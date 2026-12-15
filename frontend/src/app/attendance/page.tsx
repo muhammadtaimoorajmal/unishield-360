@@ -1,5 +1,6 @@
 "use client";
 import { useState, useEffect } from 'react';
+import { apiFetch } from '@/lib/api';
 import styles from './Attendance.module.css';
 
 // --- TYPES ---
@@ -84,7 +85,7 @@ export default function MasterAttendanceDashboard() {
   // --- FETCHERS ---
   const fetchCourses = async () => {
     try {
-      const res = await fetch('http://127.0.0.1:8000/api/v1/attendance_module/courses');
+      const res = await apiFetch('/api/v1/attendance_module/courses');
       if (res.ok) setCourses(await res.json());
     } catch (e) { console.error(e); }
   };
@@ -92,18 +93,18 @@ export default function MasterAttendanceDashboard() {
   const fetchCourseDetails = async (courseId: number) => {
     try {
       // Fetch students
-      const stuRes = await fetch(`http://127.0.0.1:8000/api/v1/attendance_module/courses/${courseId}/students`);
+      const stuRes = await apiFetch(`/api/v1/attendance_module/courses/${courseId}/students`);
       if (stuRes.ok) setEnrolledStudents(await stuRes.json());
       
       // Fetch sessions
-      const sesRes = await fetch(`http://127.0.0.1:8000/api/v1/attendance_module/courses/${courseId}/sessions`);
+      const sesRes = await apiFetch(`/api/v1/attendance_module/courses/${courseId}/sessions`);
       if (sesRes.ok) setCourseSessions(await sesRes.json());
     } catch (e) { console.error(e); }
   };
 
   const fetchSessionAttendance = async (sessionId: number) => {
     try {
-      const res = await fetch(`http://127.0.0.1:8000/api/v1/attendance_module/sessions/${sessionId}/attendance`);
+      const res = await apiFetch(`/api/v1/attendance_module/sessions/${sessionId}/attendance`);
       if (res.ok) {
         setAttendanceRecords(await res.json());
         setSelectedSessionId(sessionId);
@@ -116,12 +117,12 @@ export default function MasterAttendanceDashboard() {
 
   const loadTrackingData = async (courseId: number) => {
     try {
-      const stuRes = await fetch(`http://127.0.0.1:8000/api/v1/attendance_module/courses/${courseId}/students`);
+      const stuRes = await apiFetch(`/api/v1/attendance_module/courses/${courseId}/students`);
       if (stuRes.ok) {
         const students: User[] = await stuRes.json();
         const tracking = [];
         for (const s of students) {
-          const sumRes = await fetch(`http://127.0.0.1:8000/api/v1/attendance_module/students/${s.id}/summary`);
+          const sumRes = await apiFetch(`/api/v1/attendance_module/students/${s.id}/summary`);
           if (sumRes.ok) {
             const data = await sumRes.json();
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -213,7 +214,7 @@ export default function MasterAttendanceDashboard() {
       };
       
       if (editingCourseId) {
-        const res = await fetch(`http://127.0.0.1:8000/api/v1/attendance_module/courses/${editingCourseId}`, {
+        const res = await apiFetch(`/api/v1/attendance_module/courses/${editingCourseId}`, {
           method: 'PUT', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
@@ -224,7 +225,7 @@ export default function MasterAttendanceDashboard() {
           alert("Course updated successfully!");
         }
       } else {
-        const res = await fetch('http://127.0.0.1:8000/api/v1/attendance_module/courses', {
+        const res = await apiFetch('/api/v1/attendance_module/courses', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
@@ -241,7 +242,7 @@ export default function MasterAttendanceDashboard() {
     e.stopPropagation();
     if (!confirm("Are you sure you want to delete this course? All associated data will be lost.")) return;
     try {
-      const res = await fetch(`http://127.0.0.1:8000/api/v1/attendance_module/courses/${courseId}`, {
+      const res = await apiFetch(`/api/v1/attendance_module/courses/${courseId}`, {
         method: 'DELETE'
       });
       if (res.ok) fetchCourses();
@@ -258,7 +259,7 @@ export default function MasterAttendanceDashboard() {
         roll_no: studentForm.roll_no,
         enrollment_type: studentForm.enrollment_type
       };
-      const res = await fetch('http://127.0.0.1:8000/api/v1/attendance_module/enrollments/auto', {
+      const res = await apiFetch('/api/v1/attendance_module/enrollments/auto', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
@@ -276,7 +277,7 @@ export default function MasterAttendanceDashboard() {
     if (!activeCourse) return;
     if (!confirm("Remove this student from the roster? This will delete their attendance records for this course.")) return;
     try {
-      const res = await fetch(`http://127.0.0.1:8000/api/v1/attendance_module/enrollments/${activeCourse.id}/${studentId}`, {
+      const res = await apiFetch(`/api/v1/attendance_module/enrollments/${activeCourse.id}/${studentId}`, {
         method: 'DELETE'
       });
       if (res.ok) fetchCourseDetails(activeCourse.id);
@@ -285,7 +286,7 @@ export default function MasterAttendanceDashboard() {
 
   const markAttendance = async (recordId: number, status: string) => {
     try {
-      const res = await fetch(`http://127.0.0.1:8000/api/v1/attendance_module/attendance/${recordId}?status=${status}`, { method: 'PUT' });
+      const res = await apiFetch(`/api/v1/attendance_module/attendance/${recordId}?status=${status}`, { method: 'PUT' });
       if (res.ok) {
         setAttendanceRecords(prev => prev.map(r => r.id === recordId ? { ...r, status } : r));
       }
@@ -295,7 +296,7 @@ export default function MasterAttendanceDashboard() {
   const submitAttendanceSession = async () => {
     if (!selectedSessionId) return;
     try {
-      const res = await fetch(`http://127.0.0.1:8000/api/v1/attendance_module/sessions/${selectedSessionId}/status?status=completed`, { method: 'PUT' });
+      const res = await apiFetch(`/api/v1/attendance_module/sessions/${selectedSessionId}/status?status=completed`, { method: 'PUT' });
       if (res.ok) {
         alert("Attendance submitted and marked as completed.");
         if (activeCourse) fetchCourseDetails(activeCourse.id);
@@ -306,7 +307,7 @@ export default function MasterAttendanceDashboard() {
   const editAttendanceSession = async () => {
     if (!selectedSessionId) return;
     try {
-      const res = await fetch(`http://127.0.0.1:8000/api/v1/attendance_module/sessions/${selectedSessionId}/status?status=pending`, { method: 'PUT' });
+      const res = await apiFetch(`/api/v1/attendance_module/sessions/${selectedSessionId}/status?status=pending`, { method: 'PUT' });
       if (res.ok) {
         if (activeCourse) fetchCourseDetails(activeCourse.id);
       }

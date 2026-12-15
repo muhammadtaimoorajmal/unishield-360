@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import Engine, func, select
 
 from app.db.__main__ import main
-from app.db.migrate import upgrade_database
+from app.db.migrate import head_revision, upgrade_database
 from app.db.seed import SeedError, clear_all, is_empty, seed_demo_data
 from app.db.session import build_engine, build_session_factory
 from app.models import AttendanceRecord, AttendanceStatus, ClassSession, Course, Role, User
@@ -29,9 +29,9 @@ def test_seed_creates_a_half_finished_semester(engine: Engine) -> None:
     with build_session_factory(engine)() as db:
         summary = seed_demo_data(db, today=TODAY, students=20)
 
-        assert summary.users == 24  # admin + 3 faculty + 20 students
+        assert summary.users == 25  # admin + 3 faculty + security + 20 students
         roles = Counter(db.scalars(select(User.role)))
-        assert roles == {Role.STUDENT: 20, Role.FACULTY: 3, Role.ADMIN: 1}
+        assert roles == {Role.STUDENT: 20, Role.FACULTY: 3, Role.SECURITY: 1, Role.ADMIN: 1}
         assert all(
             roll.startswith("DEMO-")
             for roll in db.scalars(select(User.student_roll_no).where(User.role == Role.STUDENT))
@@ -109,18 +109,18 @@ def test_cli_status_upgrade_and_seed(tmp_path: Path, capsys: pytest.CaptureFixtu
     assert "upgrade needed" in capsys.readouterr().out
 
     assert main(["--database-url", url, "upgrade"]) == 0
-    assert "-> 0002" in capsys.readouterr().out
+    assert f"-> {head_revision()}" in capsys.readouterr().out
 
     assert main(["--database-url", url, "status"]) == 0
     assert "up to date" in capsys.readouterr().out
 
     assert main(["--database-url", url, "seed", "--students", "5"]) == 0
-    assert "seeded   : 9 users" in capsys.readouterr().out
+    assert "seeded   : 10 users" in capsys.readouterr().out
 
     assert main(["--database-url", url, "seed"]) == 1
     assert "--reset" in capsys.readouterr().err
 
     assert main(["--database-url", url, "seed", "--reset", "--students", "3"]) == 0
     output = capsys.readouterr().out
-    assert "backup" in output and "seeded   : 7 users" in output
+    assert "backup" in output and "seeded   : 8 users" in output
     assert len(list(tmp_path.glob("cli.db.bak-*"))) == 1

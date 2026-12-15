@@ -3,14 +3,22 @@
 from __future__ import annotations
 
 import logging
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
 
+from app.api.deps import MONITORING, authenticate_websocket, require_roles
 from app.cv.pipeline import MJPEG_BOUNDARY
+from app.models import User
 
 router = APIRouter(tags=["Live video"])
 logger = logging.getLogger(__name__)
+
+MonitoringUser = Annotated[User, Depends(require_roles(*MONITORING))]
+
+#: WebSocket close code for a failed or missing authentication (4000-4999: app-defined).
+WS_UNAUTHORIZED = 4401
 
 
 @router.get(
@@ -19,7 +27,7 @@ logger = logging.getLogger(__name__)
     response_class=StreamingResponse,
     responses={503: {"description": "Camera pipeline disabled or not running"}},
 )
-def video_feed(request: Request) -> StreamingResponse:
+def video_feed(request: Request, _: MonitoringUser) -> StreamingResponse:
     pipeline = getattr(request.app.state, "pipeline", None)
     if pipeline is None or not pipeline.running:
         raise HTTPException(status_code=503, detail="Camera pipeline is not running")
@@ -32,8 +40,18 @@ def video_feed(request: Request) -> StreamingResponse:
 
 @router.websocket("/ws/live-alerts")
 async def live_alerts(websocket: WebSocket) -> None:
-    """Placeholder socket (echo). Real-time event push is implemented in Module 21."""
+    """Placeholder socket (echo). Real-time event push is implemented in Module 21.
+
+    Only admins and security officers may connect; others are closed with code 4401.
+    """
+    session_factory = websocket.app.state.session_factory
+    with session_factory() as db:
+        user = authenticate_websocket(websocket, db, MONITORING)
+    # Accept first so that the client actually receives the 4401 close code.
     await websocket.accept()
+    if user is None:
+        await websocket.close(code=WS_UNAUTHORIZED, reason="Not authenticated")
+        return
     try:
         while True:
             data = await websocket.receive_text()

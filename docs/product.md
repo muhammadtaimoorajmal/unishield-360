@@ -1,0 +1,88 @@
+# Product definition
+
+UniShield 360 is a **product for universities**: one platform that enforces campus conduct policies with computer vision and runs enterprise-grade, face-recognition attendance. It is built to be sold to and deployed at many institutions, so every policy, threshold and rule described below is **configurable per institution**. Nothing institution-specific is hard-coded.
+
+This document is the source of truth for *what* the product does. The [roadmap](roadmap.md) describes *when* each part is built, and the [architecture](architecture.md) describes *how*.
+
+## The three pillars
+
+### 1. Gender-mixing policy monitoring
+
+Some universities do not permit male and female students to be together on campus outside approved settings. UniShield 360 monitors camera feeds and flags potential breaches of such a policy for review.
+
+| Rule | Default | Configurable |
+| --- | --- | --- |
+| A male and a female person are within the policy distance of each other | **5 metres** | Distance, per institution and per camera |
+| They stay close for a minimum time, to ignore people simply passing each other | A few seconds | Minimum duration |
+| They **walk together** (move in the same direction at a similar pace while close) | Flagged as a higher-severity event | On/off, sensitivity |
+| Where and when the rule applies | Everywhere, always | Camera zones (e.g. exclude offices, clinics, family areas) and schedules |
+
+When a breach is detected, the system **captures both people at that moment**: the full frame plus an individual crop of each person. It then creates one event with the evidence, the camera, the time, the measured distance and how long the breach lasted.
+
+**Measuring metres.** A single camera sees pixels, not metres. A real-world distance needs **per-camera calibration**: an installer marks a few points of known distance on the floor once, and the system computes a ground-plane mapping. Without calibration, the system falls back to an estimate based on a person's apparent height in the image, and shows the distance as approximate.
+
+### 2. Uniform policy (male students)
+
+| Rule | Default |
+| --- | --- |
+| Applies to | **Male students only.** Female students are never checked against the uniform policy |
+| Compliant uniform | **White shirt** with **grey or black trousers** |
+| Anything else | Uniform violation |
+
+Detection uses the custom-trained YOLOv8 model, whose classes include `Male_Compliant`, `Male_Violation` and `Female`. A violation is only raised after it has been seen consistently over several frames of the same tracked person, not from a single frame. This avoids false alarms from motion blur, occlusion or someone turning around.
+
+### 3. Attendance and exam eligibility
+
+Attendance is the enterprise core of the product. Its quality bar is that of enterprise ERP software such as SAP Fiori applications: clean, consistent, role-based screens, and reliable data with a full audit trail.
+
+- **Face-recognition attendance.** Classroom cameras recognise enrolled students during a class session and mark them present automatically. Low-confidence matches go to the instructor for one-click confirmation.
+- **Consent-based face enrollment** with quality checks; face templates are encrypted at rest.
+- **Manual and bulk marking** remain available for every session, and every change is audited (who, when, old value, new value).
+- **Academic structure:** semesters, courses, theory/lab components, timetables, enrollments and sessions.
+- **Exam eligibility:** the attendance threshold (75% by default) is computed per course and per component, with clear *Eligible*, *At Risk* and *Not Eligible* states, early warnings and explainable numbers.
+- **Self-service and reports:** students see their own attendance and eligibility; staff export PDF/Excel reports.
+
+## Roles
+
+| Role | Typical user | Can |
+| --- | --- | --- |
+| Administrator | IT / registrar office | Everything, including users, institution settings and policies |
+| Security officer | Campus discipline or security staff | Watch live cameras, review and resolve policy events, view evidence |
+| Faculty | Instructors | Manage the sessions and attendance of their courses, review face-recognition matches |
+| Student | Students | View their own attendance, eligibility and profile |
+
+## Live video performance
+
+Live monitoring must be smooth and fast:
+
+- Video capture, inference and streaming run in separate stages, so a slow step never freezes the video. Each stage works on the most recent frame and drops stale frames instead of building a backlog.
+- Inference uses ONNX Runtime with hardware acceleration where available (CUDA/DirectML), plus vectorised post-processing.
+- Multi-object tracking (ByteTrack) keeps identities stable between frames, so heavy models do not need to run on every frame.
+- Frames per second, latency and dropped frames are measured and shown, and are covered by benchmarks.
+
+## Selling to many universities
+
+- **One deployment per institution**, on-premises or in the institution's cloud. CCTV footage and biometric data stay inside the university, which is usually a legal requirement.
+- **Institution settings:** name, logo and colours, academic calendar, attendance threshold, and every policy parameter above, all editable in the admin UI.
+- **Policies can be switched off.** A university without a gender-mixing rule disables that pillar completely.
+- **Docker-based installation** with a documented upgrade path. Database migrations run automatically, with backups.
+
+## Principles that protect the product
+
+These principles are part of the product, not optional extras. They are what make it acceptable to a university's legal team and defensible when a decision is challenged.
+
+- **Flags, not verdicts.** The system never disciplines anyone automatically. Every uniform or proximity event is reviewed by an authorised person, who can dismiss it. Every review is recorded.
+- **Explainable evidence.** Each event shows what was detected, where, when, with what confidence and for how long.
+- **Least privilege.** Live video and evidence are visible only to authorised roles.
+- **Retention limits.** Evidence and biometric data are deleted automatically after configurable periods.
+- **Consent and fallback** for face recognition, with manual attendance always available.
+
+## Licensing notes for commercial sale
+
+These points need a decision before the product is sold. The technical work is planned in the roadmap.
+
+| Component | License | Implication |
+| --- | --- | --- |
+| UniShield 360 source code | AGPL-3.0 (copyright: the author) | As the copyright holder, the author can sell the product under a separate commercial license (dual licensing). Third parties who use the public AGPL code must publish their changes |
+| Detector trained with Ultralytics YOLOv8 | AGPL-3.0 (Ultralytics) | Commercial, closed-source distribution requires an **Ultralytics Enterprise License**, or the detector can be retrained with a permissively licensed architecture (Apache-2.0). Decided in Module 13 |
+| Face detection and recognition models | Varies | Many popular face-recognition models are licensed for *non-commercial use only*. Modules 23–24 will use only models whose licenses allow commercial use |

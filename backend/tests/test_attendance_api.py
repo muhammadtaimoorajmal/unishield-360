@@ -311,4 +311,4 @@ def test_users_filtered_by_role(client: TestClient) -> None:
     client.post("/api/v1/users", json={"name": "Admin", "role": "admin"})
     client.post("/api/v1/users", json={"name": "Stu", "role": "student"})
     admins = client.get(f"{BASE}/users", params={"role": "admin"}).json()
-    assert [u["name"] for u in admins] == ["Admin"]
+    assert [u["name"] for u in admins] == ["Test Admin", "Admin"]

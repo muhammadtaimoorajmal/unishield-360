@@ -13,6 +13,8 @@ from enum import StrEnum
 class Role(StrEnum):
     STUDENT = "student"
     FACULTY = "faculty"
+    #: Campus security / discipline staff: live cameras and policy events.
+    SECURITY = "security"
     ADMIN = "admin"
 
 

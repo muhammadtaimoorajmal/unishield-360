@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from app.api.deps import STAFF, CurrentUser, ensure_self_or_staff, require_roles
 from app.db import get_db
 from app.models import (
     AttendanceRecord,
@@ -39,6 +40,10 @@ from app.services import eligibility, timetable
 router = APIRouter(prefix="/api/v1/attendance_module", tags=["Attendance"])
 legacy_router = APIRouter(prefix="/api/v1/attendance", tags=["Attendance"])
 
+# Course catalogue changes are administrative; day-to-day teaching work is staff work.
+AdminUser = Annotated[User, Depends(require_roles(Role.ADMIN))]
+StaffUser = Annotated[User, Depends(require_roles(*STAFF))]
+
 
 # --------------------------------------------------------------------------- helpers
 def _get_or_404(db: Session, model: type, object_id: int, label: str) -> Any:
@@ -57,7 +62,10 @@ def _course_columns(payload: CourseCreate) -> dict[str, Any]:
 
 # --------------------------------------------------------------------------- courses
 @router.get("/courses", response_model=list[CourseRead], summary="List courses")
-def list_courses(db: Session = Depends(get_db)) -> list[Course]:
+def list_courses(
+    _: CurrentUser,
+    db: Session = Depends(get_db),
+) -> list[Course]:
     return db.query(Course).order_by(Course.id).all()
 
 
@@ -66,7 +74,11 @@ def list_courses(db: Session = Depends(get_db)) -> list[Course]:
     response_model=CourseRead,
     summary="Create a course and generate its semester timetable",
 )
-def create_course(payload: CourseCreate, db: Session = Depends(get_db)) -> Course:
+def create_course(
+    _: AdminUser,
+    payload: CourseCreate,
+    db: Session = Depends(get_db),
+) -> Course:
     course = Course(**_course_columns(payload))
     db.add(course)
     db.flush()
@@ -85,7 +97,12 @@ def create_course(payload: CourseCreate, db: Session = Depends(get_db)) -> Cours
         "attendance records are deleted and regenerated, so marked attendance is lost."
     ),
 )
-def update_course(course_id: int, payload: CourseCreate, db: Session = Depends(get_db)) -> Course:
+def update_course(
+    _: AdminUser,
+    course_id: int,
+    payload: CourseCreate,
+    db: Session = Depends(get_db),
+) -> Course:
     course: Course = _get_or_404(db, Course, course_id, "Course")
     for key, value in _course_columns(payload).items():
         setattr(course, key, value)
@@ -106,7 +123,11 @@ def update_course(course_id: int, payload: CourseCreate, db: Session = Depends(g
     response_model=MessageResponse,
     summary="Delete a course with its enrollments, sessions and attendance",
 )
-def delete_course(course_id: int, db: Session = Depends(get_db)) -> MessageResponse:
+def delete_course(
+    _: AdminUser,
+    course_id: int,
+    db: Session = Depends(get_db),
+) -> MessageResponse:
     course: Course = _get_or_404(db, Course, course_id, "Course")
     # Enrollments, sessions and attendance records go with it (ON DELETE CASCADE).
     db.delete(course)
@@ -116,7 +137,11 @@ def delete_course(course_id: int, db: Session = Depends(get_db)) -> MessageRespo
 
 # --------------------------------------------------------------------------- users
 @router.get("/users", response_model=list[UserRead], summary="List users, optionally by role")
-def list_users_by_role(role: Role | None = None, db: Session = Depends(get_db)) -> list[User]:
+def list_users_by_role(
+    _: StaffUser,
+    role: Role | None = None,
+    db: Session = Depends(get_db),
+) -> list[User]:
     query = db.query(User)
     if role is not None:
         query = query.filter(User.role == role)
@@ -155,7 +180,11 @@ def _ensure_not_enrolled(db: Session, student_id: int, course_id: int) -> None:
     response_model=EnrollmentRead,
     summary="Enroll an existing student in a course",
 )
-def enroll_student(payload: EnrollmentCreate, db: Session = Depends(get_db)) -> Enrollment:
+def enroll_student(
+    _: StaffUser,
+    payload: EnrollmentCreate,
+    db: Session = Depends(get_db),
+) -> Enrollment:
     _get_or_404(db, Course, payload.course_id, "Course")
     _get_or_404(db, User, payload.student_id, "Student")
     _ensure_not_enrolled(db, payload.student_id, payload.course_id)
@@ -168,7 +197,9 @@ def enroll_student(payload: EnrollmentCreate, db: Session = Depends(get_db)) -> 
     summary="Find or create a student by roll number, then enroll them",
 )
 def auto_enroll_student(
-    payload: AutoEnrollRequest, db: Session = Depends(get_db)
+    _: StaffUser,
+    payload: AutoEnrollRequest,
+    db: Session = Depends(get_db),
 ) -> StatusResponse:
     _get_or_404(db, Course, payload.course_id, "Course")
     student = db.query(User).filter(User.student_roll_no == payload.roll_no).first()
@@ -190,7 +221,11 @@ def auto_enroll_student(
     response_model=list[UserRead],
     summary="Course roster with each student's enrollment type",
 )
-def list_enrolled_students(course_id: int, db: Session = Depends(get_db)) -> list[UserRead]:
+def list_enrolled_students(
+    _: StaffUser,
+    course_id: int,
+    db: Session = Depends(get_db),
+) -> list[UserRead]:
     enrollments = db.query(Enrollment).filter(Enrollment.course_id == course_id).all()
     return [
         UserRead.model_validate(e.student).model_copy(update={"enrollment_type": e.enrollment_type})
@@ -204,7 +239,10 @@ def list_enrolled_students(course_id: int, db: Session = Depends(get_db)) -> lis
     summary="Remove a student from a course and delete their attendance for it",
 )
 def remove_enrollment(
-    course_id: int, student_id: int, db: Session = Depends(get_db)
+    _: StaffUser,
+    course_id: int,
+    student_id: int,
+    db: Session = Depends(get_db),
 ) -> StatusResponse:
     enrollment = (
         db.query(Enrollment)
@@ -232,7 +270,11 @@ def remove_enrollment(
 
 # --------------------------------------------------------------------------- sessions
 @router.post("/sessions", response_model=ClassSessionRead, summary="Create a single class session")
-def create_session(payload: ClassSessionCreate, db: Session = Depends(get_db)) -> ClassSession:
+def create_session(
+    _: StaffUser,
+    payload: ClassSessionCreate,
+    db: Session = Depends(get_db),
+) -> ClassSession:
     _get_or_404(db, Course, payload.course_id, "Course")
     if payload.instructor_id is not None:
         instructor: User = _get_or_404(db, User, payload.instructor_id, "Instructor")
@@ -255,7 +297,11 @@ def create_session(payload: ClassSessionCreate, db: Session = Depends(get_db)) -
     response_model=list[ClassSessionRead],
     summary="List a course's sessions, newest first",
 )
-def list_course_sessions(course_id: int, db: Session = Depends(get_db)) -> list[ClassSession]:
+def list_course_sessions(
+    _: StaffUser,
+    course_id: int,
+    db: Session = Depends(get_db),
+) -> list[ClassSession]:
     return (
         db.query(ClassSession)
         .filter(ClassSession.course_id == course_id)
@@ -270,6 +316,7 @@ def list_course_sessions(course_id: int, db: Session = Depends(get_db)) -> list[
     summary="Mark a session pending or completed",
 )
 def update_session_status(
+    _: StaffUser,
     session_id: int,
     status: SessionStatus = Query(...),
     db: Session = Depends(get_db),
@@ -286,7 +333,11 @@ def update_session_status(
     response_model=list[AttendanceRecordRead],
     summary="Attendance register for a session",
 )
-def session_attendance(session_id: int, db: Session = Depends(get_db)) -> list[AttendanceRecord]:
+def session_attendance(
+    _: StaffUser,
+    session_id: int,
+    db: Session = Depends(get_db),
+) -> list[AttendanceRecord]:
     return (
         db.query(AttendanceRecord)
         .filter(AttendanceRecord.session_id == session_id)
@@ -305,6 +356,7 @@ def session_attendance(session_id: int, db: Session = Depends(get_db)) -> list[A
     ),
 )
 def mark_attendance(
+    _: StaffUser,
     record_id: int,
     status: AttendanceStatus = Query(...),
     db: Session = Depends(get_db),
@@ -335,7 +387,12 @@ def mark_attendance(
     response_model=StudentSummary,
     summary="Attendance percentage and exam eligibility per course",
 )
-def student_summary(student_id: int, db: Session = Depends(get_db)) -> StudentSummary:
+def student_summary(
+    user: CurrentUser,
+    student_id: int,
+    db: Session = Depends(get_db),
+) -> StudentSummary:
+    ensure_self_or_staff(user, student_id)
     student: User = _get_or_404(db, User, student_id, "Student")
     return eligibility.student_summary(db, student)
 
@@ -345,7 +402,12 @@ def student_summary(student_id: int, db: Session = Depends(get_db)) -> StudentSu
     response_model=list[AttendanceRecordRead],
     summary="All attendance records of a student",
 )
-def student_records(student_id: int, db: Session = Depends(get_db)) -> list[AttendanceRecord]:
+def student_records(
+    user: CurrentUser,
+    student_id: int,
+    db: Session = Depends(get_db),
+) -> list[AttendanceRecord]:
+    ensure_self_or_staff(user, student_id)
     return (
         db.query(AttendanceRecord)
         .filter(AttendanceRecord.student_id == student_id)

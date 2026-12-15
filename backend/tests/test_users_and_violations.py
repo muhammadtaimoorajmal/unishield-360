@@ -31,7 +31,8 @@ def test_list_users_paginates(client: TestClient) -> None:
     for i in range(3):
         client.post("/api/v1/users", json={"name": f"User {i}"})
     assert len(client.get("/api/v1/users", params={"limit": 2}).json()) == 2
-    assert len(client.get("/api/v1/users", params={"skip": 2}).json()) == 1
+    # Four test accounts (one per role) exist before the three created here.
+    assert len(client.get("/api/v1/users", params={"skip": 6}).json()) == 1
 
 
 def _violation(db: Session, minute: int, type_: str = "uniform") -> Violation:

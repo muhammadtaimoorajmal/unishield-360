@@ -183,7 +183,8 @@ def test_record_writes_snapshot_and_row(client, app, db: Session, tmp_path) -> N
     assert row.type == "uniform"
     assert row.camera_id == "test-cam"
     assert row.status == "pending"
-    filename = row.snapshot_path.removeprefix("/static/violations/")
+    assert row.snapshot_path.startswith("violations/")  # relative to the media directory
+    filename = row.snapshot_path.removeprefix("violations/")
     assert (tmp_path / "snaps" / filename).is_file()
 
 

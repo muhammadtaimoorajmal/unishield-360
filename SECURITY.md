@@ -40,4 +40,4 @@ The following are especially relevant:
 
 ## Known limitations of the prototype
 
-The pre-1.0 prototype has **no authentication**. Do not expose it to untrusted networks or use it with real personal data until Module 4 (authentication and roles) has shipped. Known issues are tracked in the [project audit](docs/project-audit.md).
+Since v0.4.0 every endpoint except the health checks requires sign-in and a suitable role; the design is documented in [docs/authentication.md](docs/authentication.md). UniShield 360 is still pre-1.0: before handling real personal data, follow the production checklist in that document (HTTPS, a strong `UNISHIELD_SECRET_KEY`, no demo accounts) and wait for the hardening and governance modules (27 and 29) for a full deployment. Known issues are tracked in the [project audit](docs/project-audit.md).

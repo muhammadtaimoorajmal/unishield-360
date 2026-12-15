@@ -1,10 +1,15 @@
-"""Shared fixtures: an isolated app per test with its own migrated database."""
+"""Shared fixtures: an isolated app per test with its own migrated database.
+
+``client`` is signed in as an administrator, which is what most API tests need.
+``anon`` is not signed in, and ``client_as(role)`` returns a client for any role.
+Signed-in clients use bearer tokens minted directly, so no slow password hashing runs.
+"""
 
 from __future__ import annotations
 
 import os
 import shutil
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 # Configure the environment before any application module is imported.
@@ -20,6 +25,7 @@ from app.core.config import REPO_ROOT, Settings
 from app.db.migrate import upgrade_database
 from app.db.session import build_engine
 from app.main import create_app
+from app.models import Gender, Role, User
 
 MODEL_PATH = REPO_ROOT / "ml" / "weights" / "unishield-yolov8n.onnx"
 
@@ -56,19 +62,71 @@ def app(settings: Settings) -> FastAPI:
 
 
 @pytest.fixture
-def client(app: FastAPI) -> Iterator[TestClient]:
+def anon(app: FastAPI) -> Iterator[TestClient]:
+    """A client that is not signed in. Entering it runs the application lifespan."""
     with TestClient(app) as test_client:
         yield test_client
 
 
 @pytest.fixture
-def db(client: TestClient, app: FastAPI) -> Iterator[Session]:
-    """A session on the same database the client uses."""
+def db(anon: TestClient, app: FastAPI) -> Iterator[Session]:
+    """A session on the same database the clients use."""
     session = app.state.session_factory()
     try:
         yield session
     finally:
         session.close()
+
+
+ACCOUNT_SPECS: dict[Role, dict[str, object]] = {
+    Role.ADMIN: {"name": "Test Admin", "email": "admin@test.example.edu"},
+    Role.FACULTY: {"name": "Test Faculty", "email": "faculty@test.example.edu"},
+    Role.SECURITY: {"name": "Test Security", "email": "security@test.example.edu"},
+    Role.STUDENT: {
+        "name": "Test Student",
+        "email": "student@test.example.edu",
+        "student_roll_no": "TEST-001",
+        "gender": Gender.MALE,
+    },
+}
+
+
+@pytest.fixture
+def accounts(db: Session) -> dict[Role, User]:
+    """One account per role (without passwords: clients use minted tokens)."""
+    users = {role: User(role=role, **spec) for role, spec in ACCOUNT_SPECS.items()}
+    db.add_all(users.values())
+    db.commit()
+    return users
+
+
+def bearer(app: FastAPI, user: User) -> dict[str, str]:
+    token = app.state.tokens.create_access_token(user.id).token
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def client_as(
+    app: FastAPI, anon: TestClient, accounts: dict[Role, User]
+) -> Iterator[Callable[[Role], TestClient]]:
+    """Factory: a client signed in with the test account of ``role``."""
+    clients: list[TestClient] = []
+
+    def make(role: Role) -> TestClient:
+        # Not entered as a context manager: the lifespan already ran through ``anon``.
+        test_client = TestClient(app, headers=bearer(app, accounts[role]))
+        clients.append(test_client)
+        return test_client
+
+    yield make
+    for test_client in clients:
+        test_client.close()
+
+
+@pytest.fixture
+def client(client_as: Callable[[Role], TestClient]) -> TestClient:
+    """A client signed in as an administrator."""
+    return client_as(Role.ADMIN)
 
 
 requires_model = pytest.mark.skipif(

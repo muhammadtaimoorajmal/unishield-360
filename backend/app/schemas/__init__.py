@@ -9,6 +9,7 @@ from app.schemas.attendance import (
     MarkAttendanceResponse,
     StudentSummary,
 )
+from app.schemas.auth import ChangePasswordRequest, LoginRequest, TokenResponse
 from app.schemas.common import (
     ApiInfo,
     ComponentHealth,
@@ -18,13 +19,14 @@ from app.schemas.common import (
     StatusResponse,
 )
 from app.schemas.course import CourseCreate, CourseRead, ScheduleItem
-from app.schemas.user import UserCreate, UserRead
+from app.schemas.user import UserCreate, UserRead, UserUpdate
 from app.schemas.violation import ViolationRead
 
 __all__ = [
     "ApiInfo",
     "AttendanceRecordRead",
     "AutoEnrollRequest",
+    "ChangePasswordRequest",
     "ClassSessionCreate",
     "ClassSessionRead",
     "ComponentHealth",
@@ -34,13 +36,16 @@ __all__ = [
     "EnrollmentCreate",
     "EnrollmentRead",
     "LivenessResponse",
+    "LoginRequest",
     "MarkAttendanceResponse",
     "MessageResponse",
     "ReadinessResponse",
     "ScheduleItem",
     "StatusResponse",
     "StudentSummary",
+    "TokenResponse",
     "UserCreate",
     "UserRead",
+    "UserUpdate",
     "ViolationRead",
 ]

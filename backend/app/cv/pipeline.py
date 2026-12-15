@@ -71,7 +71,7 @@ class VideoPipeline:
         detector: PersonDetector,
         session_factory: Callable[[], Session],
         snapshot_dir: Path,
-        snapshot_url_prefix: str = "/static/violations",
+        snapshot_prefix: str = "violations",
         frame_size: tuple[int, int] = (640, 480),
         mirror: bool = True,
         proximity_threshold_px: float = 150.0,
@@ -83,7 +83,8 @@ class VideoPipeline:
         self.detector = detector
         self.session_factory = session_factory
         self.snapshot_dir = Path(snapshot_dir)
-        self.snapshot_url_prefix = snapshot_url_prefix.rstrip("/")
+        # Stored paths are relative to the media directory, e.g. "violations/x.jpg".
+        self.snapshot_prefix = snapshot_prefix.strip("/")
         self.frame_size = frame_size
         self.mirror = mirror
         self.cooldown_seconds = cooldown_seconds
@@ -318,7 +319,7 @@ class VideoPipeline:
                     Violation(
                         type=event.type.value,
                         camera_id=self.camera_id,
-                        snapshot_path=f"{self.snapshot_url_prefix}/{filename}",
+                        snapshot_path=f"{self.snapshot_prefix}/{filename}",
                         confidence_score=PLACEHOLDER_CONFIDENCE,
                         details=event.details,
                     )

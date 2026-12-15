@@ -13,7 +13,6 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 
 from app import __version__
 from app import models as _models  # noqa: F401  (registers every table on Base.metadata)
@@ -21,7 +20,9 @@ from app.api.router import api_router
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
-from app.core.middleware import RequestContextMiddleware
+from app.core.middleware import RequestContextMiddleware, SecurityHeadersMiddleware
+from app.core.ratelimit import FailureLimiter
+from app.core.security import TokenService
 from app.db import build_engine, build_session_factory
 from app.db.migrate import current_revision, head_revision, upgrade_database
 
@@ -30,18 +31,23 @@ logger = logging.getLogger("unishield")
 DESCRIPTION = """
 UniShield 360 API: smart campus compliance monitoring, attendance and exam eligibility.
 
+* **Authentication**: email and password sign-in with short-lived access tokens,
+  rotating refresh tokens and role-based access (admin, faculty, security, student).
 * **Attendance**: courses, timetable generation, enrollment, marking, eligibility.
 * **Violations**: policy events from the computer-vision pipeline, with human review.
 * **Live video**: annotated MJPEG stream from the monitoring camera.
+* **Media**: evidence snapshots, served only to signed-in monitoring staff.
 * **Health**: liveness and readiness probes.
 """
 
 OPENAPI_TAGS = [
     {"name": "Health", "description": "Service information and health probes."},
+    {"name": "Authentication", "description": "Sign-in, token refresh, sign-out."},
     {"name": "Attendance", "description": "Courses, enrollment, sessions and eligibility."},
     {"name": "Violations", "description": "Computer-vision policy events and their review."},
     {"name": "Users", "description": "Students, faculty and administrators."},
     {"name": "Live video", "description": "Annotated camera stream and live alerts."},
+    {"name": "Media", "description": "Evidence snapshots (authenticated)."},
 ]
 
 
@@ -124,9 +130,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.state.engine = engine
     application.state.session_factory = build_session_factory(engine)
     application.state.pipeline = None
+    application.state.tokens = TokenService.from_settings(settings)
+    application.state.login_limiter = FailureLimiter(
+        settings.login_max_attempts, settings.login_window_seconds
+    )
 
     # Middleware added last runs first: CORS stays outermost so that every response,
     # including errors produced by the request-context middleware, carries CORS headers.
+    application.add_middleware(SecurityHeadersMiddleware)
     application.add_middleware(RequestContextMiddleware)
     application.add_middleware(
         CORSMiddleware,
@@ -139,9 +150,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_exception_handlers(application)
 
     application.include_router(api_router)
-    # The directory must exist before StaticFiles is constructed.
-    settings.media_dir.mkdir(parents=True, exist_ok=True)
-    application.mount("/static", StaticFiles(directory=settings.media_dir), name="static")
     return application
 
 

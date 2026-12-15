@@ -5,6 +5,11 @@ without real student data: an administrator, faculty members, students with
 ``DEMO-`` roll numbers, three courses with generated timetables, enrollments, and
 marked attendance for every session that has already taken place.
 
+Four demo accounts can sign in, all with the password :data:`DEMO_PASSWORD`:
+``admin@example.edu``, ``faculty@example.edu``, ``security@example.edu`` and
+``student@example.edu`` (roll number ``DEMO-001``). They are for demonstrations only;
+never seed a production database.
+
 The output is deterministic for a given ``today`` and ``seed``.
 """
 
@@ -17,6 +22,7 @@ from datetime import date, time, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.security import hash_password
 from app.models import (
     AttendanceRecord,
     AttendanceStatus,
@@ -27,6 +33,7 @@ from app.models import (
     EnrollmentType,
     Gender,
     GenderAllocation,
+    RefreshToken,
     Role,
     SessionStatus,
     User,
@@ -38,6 +45,9 @@ from app.services import timetable
 DEFAULT_STUDENTS = 40
 DEFAULT_SEED = 360
 SEMESTER_WEEKS = 16
+#: Password of every demo account. Public by design: demo data only.
+DEMO_PASSWORD = "UniShield-Demo-2026"
+DEMO_DOMAIN = "example.edu"
 WEEKS_ELAPSED = 8
 
 MALE_NAMES = [
@@ -66,6 +76,8 @@ class SeedSummary:
     sessions: int
     attendance_records: int
     marked_records: int
+    #: (role, email) of every account that can sign in with DEMO_PASSWORD.
+    accounts: tuple[tuple[str, str], ...] = ()
 
 
 def _slot(day: str, start: time, end: time) -> ScheduleItem:
@@ -100,7 +112,15 @@ def is_empty(db: Session) -> bool:
 
 def clear_all(db: Session) -> None:
     """Delete every row (children first). Used by ``seed --reset``."""
-    for model in (AttendanceRecord, ClassSession, Enrollment, Course, Violation, User):
+    for model in (
+        RefreshToken,
+        AttendanceRecord,
+        ClassSession,
+        Enrollment,
+        Course,
+        Violation,
+        User,
+    ):
         db.query(model).delete(synchronize_session=False)
     db.flush()
 
@@ -111,6 +131,7 @@ def seed_demo_data(
     today: date | None = None,
     students: int = DEFAULT_STUDENTS,
     seed: int = DEFAULT_SEED,
+    demo_accounts: bool = True,
 ) -> SeedSummary:
     """Populate an empty database with a fictional, half-finished semester."""
     if not is_empty(db):
@@ -148,8 +169,25 @@ def seed_demo_data(
                 section=rng.choice(("A", "B")),
             )
         )
-    db.add_all([admin, *faculty, *student_users])
+    security = User(
+        name="Campus Security Officer", role=Role.SECURITY, department="Security & Discipline"
+    )
+    db.add_all([admin, *faculty, security, *student_users])
     db.flush()
+
+    accounts: list[tuple[str, str]] = []
+    if demo_accounts:
+        # One hash for all demo accounts: hashing is deliberately slow.
+        password_hash = hash_password(DEMO_PASSWORD)
+        for user, local in (
+            (admin, "admin"),
+            (faculty[0], "faculty"),
+            (security, "security"),
+            (student_users[0], "student"),
+        ):
+            user.email = f"{local}@{DEMO_DOMAIN}"
+            user.password_hash = password_hash
+            accounts.append((user.role.value, user.email))
 
     # --- Courses: a 16-week semester that is half-way through -------------------
     this_monday = today - timedelta(days=today.weekday())
@@ -270,10 +308,11 @@ def seed_demo_data(
     db.commit()
 
     return SeedSummary(
-        users=1 + len(faculty) + len(student_users),
+        users=2 + len(faculty) + len(student_users),
         courses=len(course_specs),
         enrollments=len(enrollments),
         sessions=len(all_sessions),
         attendance_records=len(records),
         marked_records=marked,
+        accounts=tuple(accounts),
     )

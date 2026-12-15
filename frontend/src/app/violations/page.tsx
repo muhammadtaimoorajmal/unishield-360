@@ -1,5 +1,6 @@
 "use client";
 import { useState, useEffect } from 'react';
+import { apiFetch, apiUrl } from '@/lib/api';
 import styles from './Violations.module.css';
 
 type Violation = {
@@ -8,9 +9,10 @@ type Violation = {
   camera_id: string;
   timestamp: string;
   details: string;
-  confidence_score: number;
+  confidence_score: number | null;
   status: string;
-  snapshot_path: string;
+  snapshot_path: string | null;
+  snapshot_url: string | null;
 };
 
 export default function ViolationsPage() {
@@ -19,10 +21,11 @@ export default function ViolationsPage() {
 
   const fetchViolations = async () => {
     try {
-      const res = await fetch('http://127.0.0.1:8000/api/v1/violations');
+      const res = await apiFetch('/api/v1/violations');
       if (res.ok) {
-        const data = await res.json();
-        setViolations(data);
+        const data: Violation[] = await res.json();
+        // This page is the review queue: only events still awaiting a decision.
+        setViolations(data.filter(v => v.status === 'pending'));
       }
     } catch (error) {
       console.error("Failed to fetch violations", error);
@@ -40,8 +43,8 @@ export default function ViolationsPage() {
 
   const handleAction = async (id: number, status: string) => {
     try {
-      await fetch(`http://127.0.0.1:8000/api/v1/violations/${id}/review?status=${status}`, { method: 'POST' });
-      setViolations(violations.filter(v => v.id !== id));
+      const res = await apiFetch(`/api/v1/violations/${id}/review?status=${status}`, { method: 'POST' });
+      if (res.ok) setViolations(prev => prev.filter(v => v.id !== id));
     } catch (e) {
       console.error(e);
     }
@@ -80,11 +83,11 @@ export default function ViolationsPage() {
               
               <div className={styles.snapshot}>
                 <div className="absolute top-3 left-3 bg-black/80 backdrop-blur-md px-2.5 py-1 rounded text-[10px] uppercase font-bold tracking-widest text-white z-10 border border-white/10 shadow-lg">
-                  Conf: {(v.confidence_score * 100).toFixed(0)}%
+                  Conf: {v.confidence_score == null ? '--' : (v.confidence_score * 100).toFixed(0)}%
                 </div>
-                {v.snapshot_path ? (
+                {v.snapshot_url ? (
                   <img 
-                    src={`http://127.0.0.1:8000${v.snapshot_path}`} 
+                    src={apiUrl(v.snapshot_url)} 
                     alt="Violation Snapshot" 
                     className="w-full h-full object-cover"
                   />

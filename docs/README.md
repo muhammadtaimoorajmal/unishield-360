@@ -2,6 +2,8 @@
 
 | Document | Description |
 | --- | --- |
+| [Product definition](product.md) | What UniShield 360 must do: gender-mixing and uniform policies, face-recognition attendance, roles, performance targets |
+| [Authentication](authentication.md) | Roles and permissions, sign-in and token design, CSRF, brute-force protection, production checklist |
 | [Architecture](architecture.md) | Current system design and the target architecture for v1.0.0 |
 | [Roadmap](roadmap.md) | The 30-module rebuild plan, release conventions and status |
 | [Database](database.md) | Schema, integrity rules, migrations, upgrading prototype databases, demo data |

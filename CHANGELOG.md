@@ -6,6 +6,39 @@ Each `0.N.0` release corresponds to roadmap module *N* (see [`docs/roadmap.md`](
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-12-15 · Module 4: Authentication & roles
+
+### Added
+
+- **Sign-in** with email and password (`POST /api/v1/auth/login`). Passwords are hashed with Argon2id and upgraded automatically when the hashing parameters change. Password policy: 10–128 characters, at least four different characters, must not contain the user's name or email.
+- **Tokens**: 15-minute JWT access tokens and 7-day refresh tokens. Refresh tokens are stored only as SHA-256 hashes, rotated on every use (`POST /api/v1/auth/refresh`), and a reused token revokes its whole session family. `POST /api/v1/auth/logout`, `GET /api/v1/auth/me` and `POST /api/v1/auth/change-password` (signs out every session).
+- **Browser sessions in HttpOnly cookies** (access, refresh scoped to `/api/v1/auth`, SameSite) with double-submit **CSRF protection** for cookie-authenticated writes. API clients can use `Authorization: Bearer` instead.
+- **Brute-force protection**: failed sign-ins are limited per account and per IP address (`429` with `Retry-After`).
+- **Roles and permissions on every endpoint**: `admin`, `faculty`, `security` (new: campus security and discipline staff) and `student`. Faculty work with attendance; security officers with cameras and policy events; students may read only their own attendance.
+- **User administration** for admins: search and filter users, `GET`/`PATCH /api/v1/users/{id}` (role, activation, password reset). Admins cannot remove their own admin role or deactivate themselves; password resets and deactivation end the user's sessions.
+- **Authenticated evidence media**: `GET /api/v1/media/{path}` serves snapshots to admins and security officers only, with path-traversal protection. Violations include a `snapshot_url`, and a review records `reviewed_by_id` and `reviewed_at`.
+- The live-alerts WebSocket requires an admin or security user; cookie sign-in is accepted only from allowed origins, and rejected sockets close with code `4401`.
+- Security headers on every response (`nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`).
+- `python -m app.db create-admin` creates the first administrator or recovers a locked-out one. The demo seed adds a security officer and four demo sign-in accounts (`--no-accounts` to skip).
+- Migration `0003`: `refresh_tokens` table, sign-in columns on `users`, the `security` role, reviewer columns on `violations`, and stored snapshot paths made relative to the media folder.
+- **Web app sign-in**: a sign-in page, a session gate that redirects to it, role-aware navigation, the signed-in user and a sign-out button in the top bar, and a typed API client (`src/lib/api.ts`) that sends cookies and the CSRF header and refreshes expired sessions transparently. The API address follows the page's host name or `NEXT_PUBLIC_API_URL`.
+- [`docs/product.md`](docs/product.md) (the product definition: gender-mixing policy, men-only uniform rules, face-recognition attendance, roles, performance targets) and [`docs/authentication.md`](docs/authentication.md).
+- 107 new tests (231 in total, 97% coverage): token and password handling, refresh rotation and reuse detection, CSRF, rate limiting, a full role × endpoint permission matrix, media traversal, WebSocket authentication and migration `0003`. Migrations and a live server run were also verified on PostgreSQL 17.
+
+### Changed
+
+- `UNISHIELD_SECRET_KEY` is required when `UNISHIELD_ENVIRONMENT=production` (at least 32 characters). New settings: token lifetimes, `UNISHIELD_COOKIE_SECURE`, sign-in limits.
+- The web app no longer calls a hard-coded `http://127.0.0.1:8000`. The violations page shows only events awaiting review and removes an event only when the review succeeded.
+- New dependencies: `pyjwt`, `argon2-cffi`, `email-validator`.
+
+### Removed
+
+- The public `/static` mount: evidence images are no longer readable without signing in (A-04).
+
+### Security
+
+- Closes A-04: the API, camera stream and evidence images were reachable by anyone on the network.
+
 ## [0.3.0] — 2026-12-15 · Module 3: Database redesign
 
 ### Added
@@ -100,7 +133,8 @@ Each `0.N.0` release corresponds to roadmap module *N* (see [`docs/roadmap.md`](
 - Obsolete scripts: a broken seed script, an ad-hoc migration, scratch test scripts and an empty `test.db`.
 - Orphaned bytecode from deleted classifiers and unused `create-next-app` assets.
 
-[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/muhammadtaimoorajmal/unishield-360/releases/tag/v0.1.0

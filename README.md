@@ -36,23 +36,25 @@ AI-powered campus platform: real-time uniform-compliance and policy monitoring w
 
 Universities that run dress codes, conduct policies and strict attendance rules still enforce them by hand. Guards inspect uniforms at gates, staff watch CCTV, and instructors keep paper registers that are later added up to decide who may sit the final exam.
 
-UniShield 360 combines these jobs in one platform:
+UniShield 360 combines these jobs in one platform, built on three pillars:
 
-- **Computer vision** watches camera feeds and **flags** potential policy issues for human review.
-- An **academic core** manages courses, timetables, enrollments and attendance.
-- An **eligibility engine** works out each student's standing against the institution's attendance threshold (75% by default).
+1. **Gender-mixing policy monitoring.** Where campus policy separates male and female students, cameras detect a man and a woman staying within a configurable distance of each other (5 m by default), including walking together, and capture evidence of both people for review.
+2. **Uniform compliance for male students.** The dress code is checked for men only: a white shirt with grey or black trousers is compliant, anything else is flagged. Female students are never flagged for uniform.
+3. **Enterprise-grade attendance.** Courses, timetables and enrollment, face-recognition attendance from classroom cameras, and an eligibility engine that tracks every student against the exam threshold (75% by default).
+
+Every rule is configurable per institution and can be switched off, and every camera detection is a **flag for human review**, never an automatic penalty. The full product definition is in [`docs/product.md`](docs/product.md).
 
 ## ✨ Features
 
 | Module | Capability | Status |
 | --- | --- | --- |
-| 🎽 **Uniform compliance** | Custom YOLOv8n detector (7 classes) runs on live video; non-compliant detections are logged with snapshot evidence | 🟡 Prototype: class decoding fixed in v0.2.0; garment classes pending the taxonomy review ([audit §4](docs/project-audit.md#4-computer-vision-pipeline)) |
-| 👥 **Proximity policy monitoring** | Tracks individuals and evaluates configurable proximity rules; events go to an admin review queue | 🟡 Prototype: pixel-distance rule, calibration planned |
+| 👥 **Gender-mixing monitoring** | Detects male/female pairs within the configured distance and duration, captures both people, sends the event to the security review queue | 🟡 Prototype: pixel-distance rule; metric (5 m) calibration, duration and walking-together detection in Module 19 |
+| 🎽 **Uniform compliance (men only)** | White shirt + grey/black trousers for male students; other combinations flagged with snapshot evidence | 🟡 Prototype: class decoding fixed in v0.2.0; garment classes pending the taxonomy review ([audit §4](docs/project-audit.md#4-computer-vision-pipeline)) |
 | 📋 **Attendance management** | Courses, automatic N-week timetable generation, theory/lab enrollment, per-session marking | 🟢 Working (manual marking) |
 | 🎓 **Exam eligibility** | Per-course and per-component attendance percentage with eligibility bands | 🟢 Working (correctness fixes planned) |
-| 🧑‍💼 **Admin review** | Confirm or dismiss flagged events with snapshot evidence | 🟡 Basic |
+| 🧑‍💼 **Security review** | Confirm or dismiss flagged events with snapshot evidence; the reviewer and time are recorded | 🟡 Basic |
 | 🙂 **Face-recognition attendance** | Automatic attendance from classroom cameras, with an instructor review queue for low-confidence matches | ⚪ Planned (Modules 23–25) |
-| 🔐 **Authentication & roles** | Admin / Faculty / Student access control | ⚪ Planned (Module 4) |
+| 🔐 **Authentication & roles** | Sign-in with Argon2id passwords, rotating refresh tokens in HttpOnly cookies, CSRF and brute-force protection; Admin / Faculty / Security / Student permissions on every endpoint ([details](docs/authentication.md)) | 🟢 Working (v0.4.0) |
 | ⚡ **Real-time alerts** | WebSocket push of new events to the dashboard | ⚪ Planned (Module 21) |
 | 🐳 **Containerized deployment** | Docker images published to GitHub Packages, one-command Compose stack | ⚪ Planned (Module 5) |
 
@@ -95,10 +97,10 @@ The target architecture covers authentication, PostgreSQL, a separate video work
 | Layer | Technologies |
 | --- | --- |
 | **Frontend** | Next.js 16 (App Router), React 19, TypeScript |
-| **Backend** | Python 3.12+, FastAPI, SQLAlchemy 2, Pydantic 2 / pydantic-settings, pytest, Ruff |
+| **Backend** | Python 3.12+, FastAPI, SQLAlchemy 2, Alembic, Pydantic 2 / pydantic-settings, PyJWT, Argon2, pytest, Ruff |
 | **Computer vision** | OpenCV, YOLOv8n (custom-trained, exported to ONNX), centroid tracking (ByteTrack planned) |
 | **Model training** | Ultralytics YOLOv8 on Google Colab ([details](ml/README.md)) |
-| **Database** | SQLite (development) with Alembic migrations; PostgreSQL-ready (verified from Module 5) |
+| **Database** | SQLite (development) or PostgreSQL 17, with Alembic migrations |
 
 ## 📁 Project structure
 
@@ -107,22 +109,22 @@ unishield-360/
 ├── backend/                 FastAPI service
 │   ├── app/
 │   │   ├── main.py          Application factory and lifespan
-│   │   ├── core/            Settings, logging, middleware, error handling
-│   │   ├── api/routes/      Health, users, violations, attendance, stream
+│   │   ├── core/            Settings, logging, middleware, errors, security, rate limiting
+│   │   ├── api/             Auth dependencies; routes: health, auth, users, media, violations, attendance, stream
 │   │   ├── db/              Engine, Alembic migrations, demo seed, `python -m app.db` CLI
 │   │   ├── models/          SQLAlchemy ORM models
 │   │   ├── schemas/         Pydantic request/response models
-│   │   ├── services/        Timetable generation, eligibility
+│   │   ├── services/        Authentication, timetable generation, eligibility
 │   │   └── cv/              Detector, tracker, proximity rule, video pipeline
 │   ├── tests/               pytest suite
 │   └── pyproject.toml       Dependencies and tool configuration
 ├── frontend/                Next.js web application
-│   └── src/app/             Pages: dashboard, cameras, violations, attendance
+│   └── src/                 App Router pages, auth provider and app shell, typed API client
 ├── ml/                      Machine-learning workspace
 │   ├── weights/             Model weights (downloaded, not committed) + checksums
 │   └── tools/               Dataset collection utilities
 ├── scripts/                 Developer utilities (e.g. weight download)
-├── docs/                    Architecture, database, roadmap, audit
+├── docs/                    Product, architecture, authentication, database, roadmap, audit
 └── .github/                 Issue & pull-request templates
 ```
 
@@ -150,8 +152,21 @@ python -m venv .venv
 # Windows: .venv\Scripts\activate     macOS/Linux: source .venv/bin/activate
 pip install -e ".[dev]"
 python -m app.db seed                    # optional: synthetic demo data (no real students)
-uvicorn app.main:app --reload            # http://127.0.0.1:8000  ·  docs at /docs
+uvicorn app.main:app --reload            # http://localhost:8000  ·  docs at /docs
 ```
+
+Sign in with one of the demo accounts the seed prints (password `UniShield-Demo-2026`), or create a real administrator:
+
+```bash
+python -m app.db create-admin --email you@university.edu --name "Your Name"
+```
+
+| Demo account | Role | Sees |
+| --- | --- | --- |
+| `admin@example.edu` | Administrator | Everything |
+| `faculty@example.edu` | Faculty | Attendance and eligibility |
+| `security@example.edu` | Security officer | Live cameras and policy events |
+| `student@example.edu` | Student | Own attendance |
 
 The database schema is created and migrated automatically on startup (Alembic). An existing prototype database is backed up and upgraded in place; see [docs/database.md](docs/database.md).
 
@@ -164,6 +179,8 @@ cd frontend
 npm install
 npm run dev                              # http://localhost:3000
 ```
+
+Open the web app on `localhost` (not `127.0.0.1`) so it talks to the API on the same host name, which the session cookies require. To point the web app at another API address, set `NEXT_PUBLIC_API_URL` (see [`frontend/.env.example`](frontend/.env.example)).
 
 ## 🧠 The model
 
@@ -185,7 +202,7 @@ The rebuild is split into **6 phases and 30 modules**. Every module is a tagged 
 
 | Phase | Modules | Focus | Status |
 | --- | --- | --- | --- |
-| 1 · Foundation | 1 – 6 | Repository, backend architecture, database & migrations, auth, CI/CD & Docker, frontend redesign foundation | 🔄 In progress (Modules 1–3 ✅) |
+| 1 · Foundation | 1 – 6 | Repository, backend architecture, database & migrations, auth, CI/CD & Docker, frontend redesign foundation | 🔄 In progress (Modules 1–4 ✅) |
 | 2 · Academic core | 7 – 12 | People, semesters & timetables, enrollment, attendance, eligibility, reports | ⏳ |
 | 3 · AI / ML | 13 – 17 | Reproducible training, class taxonomy & evaluation, ONNX Runtime inference, ByteTrack, camera workers | ⏳ |
 | 4 · Policies & real-time | 18 – 22 | Uniform & proximity engines, evidence pipeline, WebSocket alerts, monitoring & review UI | ⏳ |

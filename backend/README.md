@@ -75,11 +75,16 @@ Settings are read from environment variables prefixed `UNISHIELD_`, or from `bac
 | `UNISHIELD_ENVIRONMENT` | `development` | `development`, `test` or `production` |
 | `UNISHIELD_LOG_LEVEL` | `INFO` | Root log level |
 | `UNISHIELD_LOG_JSON` | `false` | Emit one JSON object per log line |
+| `UNISHIELD_SECRET_KEY` | random per start (dev) | Token-signing key; **required** in production, at least 32 characters |
+| `UNISHIELD_ACCESS_TOKEN_MINUTES` | `15` | Access-token lifetime |
+| `UNISHIELD_REFRESH_TOKEN_DAYS` | `7` | Refresh-token lifetime |
+| `UNISHIELD_COOKIE_SECURE` | on in production | Send session cookies over HTTPS only |
+| `UNISHIELD_LOGIN_MAX_ATTEMPTS` / `_WINDOW_SECONDS` | `5` / `900` | Failed sign-ins allowed per account and per IP within the window |
 | `UNISHIELD_CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Allowed browser origins |
 | `UNISHIELD_DATABASE_URL` | `sqlite:///backend/unishield.db` (absolute) | SQLAlchemy database URL |
 | `UNISHIELD_DATABASE_AUTO_MIGRATE` | `true` | Apply pending migrations on startup |
 | `UNISHIELD_DATABASE_BACKUP_ON_MIGRATE` | `true` | Copy a SQLite file before migrating its data |
-| `UNISHIELD_MEDIA_DIR` | `backend/static` | Evidence snapshots, served at `/static` |
+| `UNISHIELD_MEDIA_DIR` | `backend/static` | Evidence snapshots, served to admin and security at `/api/v1/media/…` |
 | `UNISHIELD_MODEL_PATH` | `ml/weights/unishield-yolov8n.onnx` | Detector model |
 | `UNISHIELD_CAMERA_ENABLED` | `true` | Start the video pipeline on startup |
 | `UNISHIELD_CAMERA_SOURCE` | `0` | Webcam index, stream URL or video file |
@@ -94,13 +99,31 @@ Settings are read from environment variables prefixed `UNISHIELD_`, or from `bac
 | GET | `/` | Service name, version, environment |
 | GET | `/health/live` | Liveness probe (process is up) |
 | GET | `/health/ready` | Readiness: database (incl. schema revision), model and camera status; 503 if the database is down or not migrated |
-| GET, POST | `/api/v1/users` | List / create users |
+| POST | `/api/v1/auth/login` | Sign in with email and password; sets the session cookies |
+| POST | `/api/v1/auth/refresh` | Rotate the refresh cookie and get a new access token |
+| POST | `/api/v1/auth/logout` | Sign out (revokes the refresh token) |
+| GET | `/api/v1/auth/me` | The signed-in user |
+| POST | `/api/v1/auth/change-password` | Change your password; signs out every session |
+| GET, POST | `/api/v1/users` | List (`role`, `search`, `skip`, `limit`) / create users; admin only |
+| GET, PATCH | `/api/v1/users/{id}` | Read / update a user, including role, activation and password reset; admin only |
 | GET | `/api/v1/violations` | List violations, newest first (`skip`, `limit`) |
 | POST | `/api/v1/violations/{id}/review?status=` | Set status: `pending`, `confirmed` or `dismissed` |
 | — | `/api/v1/attendance_module/...` | Courses, enrollment, sessions, marking, eligibility summaries |
 | GET | `/api/v1/attendance/{student_id}` | A student's attendance records |
 | GET | `/api/v1/video_feed` | Live annotated MJPEG stream (503 if the pipeline is not running) |
-| WS | `/ws/live-alerts` | Placeholder echo socket; real alerts arrive in Module 21 |
+| GET | `/api/v1/media/{path}` | Evidence image (admin and security only) |
+| WS | `/ws/live-alerts` | Placeholder echo socket for admin and security; real alerts arrive in Module 21 |
+
+Every endpoint except `/` and `/health/*` requires a signed-in user, and most require a specific role. See [Authentication](../docs/authentication.md) for the permission matrix, token design and production checklist.
+
+### Signing in
+
+```bash
+python -m app.db create-admin --email you@university.edu --name "Your Name"   # first administrator
+python -m app.db seed      # or: demo data with four demo accounts (password UniShield-Demo-2026)
+```
+
+The web app signs in with cookies. Scripts and API clients send the access token from the login response as `Authorization: Bearer <token>`; it is valid for 15 minutes.
 
 ### Errors
 
@@ -133,7 +156,7 @@ Tests that need the real model weights use the `requires_model` marker and are s
 
 These are tracked in the [project audit](../docs/project-audit.md) and fixed in later modules:
 
-- No authentication yet (Module 4). Do not expose the API on a network.
-- PostgreSQL is supported by the models and migrations but only verified in CI from Module 5.
+- The sign-in rate limiter is kept in memory per process; it becomes shared (Redis) in Module 21.
+- PostgreSQL is verified manually (migrations, schema comparison, a live server run); automated PostgreSQL tests run in CI from Module 5.
 - The detector's garment classes (`Civilian`, `Formal`, `Org Shirt`, `Uniform`) are detected but do not drive policy until the class taxonomy is settled in Module 14.
 - Editing a course regenerates its sessions and discards marked attendance (Module 8).

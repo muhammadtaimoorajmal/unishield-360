@@ -30,6 +30,10 @@ ruff check .
 ruff format --check .
 ```
 
+Every new endpoint must declare who may call it (`require_roles(...)` or `CurrentUser` from `app/api/deps.py`) and get a row in the permission matrix in `tests/test_rbac.py` and [docs/authentication.md](docs/authentication.md). In tests, the `client` fixture is signed in as an administrator, `client_as(Role.X)` gives any role, and `anon` is not signed in.
+
+For the frontend, run `npx tsc --noEmit` and `npm run lint` from `frontend/`, and call the API only through `src/lib/api.ts`.
+
 Use `python -m app.db seed` for demo data; never commit or share real student data. Every model change needs an Alembic migration. Follow the workflow in [docs/database.md](docs/database.md#writing-a-new-migration), which ends with `alembic check` reporting no differences.
 
 ## Commit messages

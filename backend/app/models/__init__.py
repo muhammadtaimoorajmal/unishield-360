@@ -1,6 +1,7 @@
 """ORM models. Importing this package registers every table on ``Base.metadata``."""
 
 from app.models.academic import AttendanceRecord, ClassSession, Course, Enrollment
+from app.models.auth import RefreshToken
 from app.models.enums import (
     AttendanceStatus,
     CourseType,
@@ -27,6 +28,7 @@ __all__ = [
     "EnrollmentType",
     "Gender",
     "GenderAllocation",
+    "RefreshToken",
     "Role",
     "SessionStatus",
     "SessionType",
