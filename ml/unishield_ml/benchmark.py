@@ -5,12 +5,16 @@ network, decoding and NMS) over real frames from a video or image folder, or ove
 synthetic frames when none are given. Synthetic frames are fine for speed: the
 network does the same work whatever the picture shows; only NMS varies slightly
 with the number of people.
+
+:func:`engine_options` lists every inference engine and device that works here, so
+``benchmark --compare`` can measure them side by side.
 """
 
 from __future__ import annotations
 
 import os
 import platform
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,6 +23,7 @@ import cv2
 import numpy as np
 
 from app.cv.detector import PersonDetector
+from app.cv.inference import ORT_PROVIDERS, openvino_devices, ort_available
 from unishield_ml.dataset import IMAGE_SUFFIXES, list_images
 
 
@@ -51,6 +56,7 @@ class BenchmarkResult:
     threads: int
     machine: str
     cpu: str
+    engine: str = ""
 
     @property
     def model_fps(self) -> float:
@@ -77,6 +83,7 @@ class BenchmarkResult:
             },
             "detector_fps": round(self.model_fps, 1),
             "wall_fps": round(self.wall_fps, 1),
+            "engine": self.engine,
             "opencv": self.opencv,
             "threads": self.threads,
             "machine": self.machine,
@@ -111,7 +118,41 @@ def _frames(source: Path | None, size: tuple[int, int], limit: int) -> tuple[lis
 
 
 def cpu_name() -> str:
+    """The processor's marketing name where the OS provides it, e.g. ``13th Gen Intel Core i5``."""
+    try:
+        if sys.platform == "win32":
+            import winreg
+
+            key = winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0"
+            )
+            return str(winreg.QueryValueEx(key, "ProcessorNameString")[0]).strip()
+        cpuinfo = Path("/proc/cpuinfo")
+        if cpuinfo.exists():
+            for line in cpuinfo.read_text(errors="replace").splitlines():
+                if line.lower().startswith("model name"):
+                    return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
     return platform.processor() or os.environ.get("PROCESSOR_IDENTIFIER", "") or platform.machine()
+
+
+def engine_options() -> list[tuple[str, str]]:
+    """Every (engine, device) pair that can run on this machine, CPU baselines first."""
+    options = [("opencv", "cpu")]
+    if ort_available():
+        options.append(("onnxruntime", "cpu"))
+        import onnxruntime as ort
+
+        available = set(ort.get_available_providers())
+        options.extend(
+            ("onnxruntime", device)
+            for device, provider in ORT_PROVIDERS.items()
+            if device != "cpu" and provider in available
+        )
+    devices = {d.split(".")[0] for d in openvino_devices()}
+    options.extend(("openvino", d.lower()) for d in ("CPU", "GPU", "NPU") if d in devices)
+    return options
 
 
 def run_benchmark(
@@ -121,8 +162,20 @@ def run_benchmark(
     warmup: int = 10,
     frame_size: tuple[int, int] = (640, 480),
     conf_threshold: float = 0.4,
+    *,
+    engine: str = "auto",
+    device: str = "auto",
+    threads: int = 0,
+    precision: str = "auto",
 ) -> BenchmarkResult:
-    detector = PersonDetector(model_path, confidence_threshold=conf_threshold)
+    detector = PersonDetector(
+        model_path,
+        confidence_threshold=conf_threshold,
+        engine=engine,
+        device=device,
+        threads=threads,
+        precision=precision,
+    )
     if not detector.loaded:
         raise RuntimeError(f"could not load the model {model_path}")
     frames, label = _frames(source, frame_size, runs)
@@ -155,4 +208,5 @@ def run_benchmark(
         threads=cv2.getNumThreads(),
         machine=platform.platform(),
         cpu=cpu_name(),
+        engine=detector.engine_label,
     )

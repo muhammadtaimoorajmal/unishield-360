@@ -54,6 +54,19 @@ All paths are resolved from the package location, so the server can be started f
 
 The camera is opened in a background thread **after** the server has started, never at import time. If the camera is unavailable the API keeps working, readiness reports `degraded`, and the pipeline retries every `UNISHIELD_CAMERA_RECONNECT_SECONDS`. To run without a camera, set `UNISHIELD_CAMERA_ENABLED=false`.
 
+### Live video speed
+
+The pipeline uses three threads: one reads the camera and keeps only the newest frame, one analyses it and publishes the annotated frame, and one writes evidence. When analysis is slower than the camera, old frames are skipped rather than queued, so the picture stays current. `GET /api/v1/video_feed/status` (administrators and security officers) reports the frame rate, the delay from camera to screen, detection time, the engine in use and skipped frames; the monitoring page shows them live.
+
+The model runs on the fastest inference engine that works on the machine (`app/cv/inference.py`). For Intel laptops and mini PCs, install OpenVINO to use the integrated graphics:
+
+```bash
+pip install -e ".[openvino]"
+python -m unishield_ml benchmark --compare     # from ml/: measures every engine on this machine
+```
+
+For an NVIDIA GPU, replace `onnxruntime` with `onnxruntime-gpu`; on Windows, `onnxruntime-directml` uses any DirectX 12 GPU. The start-up log and the health check name the engine and device in use.
+
 ## Database
 
 The schema is managed with Alembic; pending migrations are applied on startup. A database created by the prototype is detected, backed up (`unishield.db.bak-<timestamp>`), cleaned and upgraded automatically. The full schema, integrity rules and migration workflow are described in [docs/database.md](../docs/database.md).
@@ -87,7 +100,12 @@ Settings are read from environment variables prefixed `UNISHIELD_`, or from `bac
 | `UNISHIELD_MEDIA_DIR` | `backend/static` | Evidence snapshots, served to admin and security at `/api/v1/media/…` |
 | `UNISHIELD_MODEL_PATH` | `ml/weights/unishield-yolov8n.onnx` | Detector model |
 | `UNISHIELD_CAMERA_ENABLED` | `true` | Start the video pipeline on startup |
-| `UNISHIELD_CAMERA_SOURCE` | `0` | Webcam index, stream URL or video file |
+| `UNISHIELD_CAMERA_SOURCE` | `0` | Webcam index, stream URL or video file (played at its own frame rate, looped) |
+| `UNISHIELD_INFERENCE_ENGINE` | `auto` | `auto`, `onnxruntime`, `openvino` or `opencv`; `auto` picks the fastest that works here |
+| `UNISHIELD_INFERENCE_DEVICE` | `auto` | `auto`, `cpu`, `gpu`, `npu`, `cuda`, `directml` or `coreml`; an unavailable choice falls back with a warning |
+| `UNISHIELD_INFERENCE_THREADS` | `0` | CPU threads for inference (`0`: the engine decides) |
+| `UNISHIELD_INFERENCE_PRECISION` | `auto` | OpenVINO GPU precision: `auto`/`f32` exact, `f16` faster |
+| `UNISHIELD_STREAM_JPEG_QUALITY` | `80` | JPEG quality of the live stream |
 | `UNISHIELD_DETECTION_CONFIDENCE` | `0.4` | Minimum detection score; events record the detection's real confidence |
 | `UNISHIELD_DETECTION_NMS_IOU` | `0.4` | Overlap above which two boxes count as the same person |
 | `UNISHIELD_DETECTION_HEAD_EXPANSION` | `0.45` | Extend boxes upwards by this share of their height, so the overlay frames the head (`0` keeps the model's box) |

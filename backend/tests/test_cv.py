@@ -24,7 +24,7 @@ from app.cv.model_info import (
     parse_class_names,
     read_onnx_metadata,
 )
-from app.cv.pipeline import VideoPipeline, expand_upwards, snapshot_filename
+from app.cv.pipeline import VideoPipeline, expand_upwards, is_video_file, snapshot_filename
 from app.cv.proximity import GenderProximityAnalyzer, center_distance
 from app.cv.taxonomy import (
     DEFAULT_CLASS_NAMES,
@@ -360,15 +360,19 @@ def test_detector_loads_real_model(caplog: pytest.LogCaptureFixture) -> None:
 
 # --------------------------------------------------------------------------- pipeline
 class StubDetector:
-    """Returns a fixed list of detections for every frame."""
+    """Returns a fixed list of detections for every frame, optionally slowly."""
 
     loaded = True
     taxonomy = DEFAULT_TAXONOMY
+    engine_label = ""
 
-    def __init__(self, detections: list[Detection]) -> None:
+    def __init__(self, detections: list[Detection], delay: float = 0.0) -> None:
         self.detections = detections
+        self.delay = delay
 
     def detect(self, frame: np.ndarray) -> list[Detection]:
+        if self.delay:
+            time.sleep(self.delay)
         return list(self.detections)
 
 
@@ -446,6 +450,32 @@ def test_model_summary_reports_classes_and_speed(client, app, tmp_path) -> None:
     pipeline.detector.timings = Timings(1.0, 20.0, 1.0)
     pipeline.process_frame(blank_frame())
     assert pipeline.model_summary() == "3 policy classes · 22 ms/frame"
+    pipeline.status.engine = "onnxruntime · CPU"
+    assert pipeline.model_summary() == "3 policy classes · onnxruntime · CPU · 22 ms/frame"
+
+
+def test_camera_summary_reports_rate_and_latency(client, app, tmp_path) -> None:
+    pipeline = make_pipeline(app, tmp_path, [])
+    assert pipeline.camera_summary() == "0.0 fps"
+    pipeline.status.fps, pipeline.status.latency_ms = 29.64, 41.2
+    assert pipeline.camera_summary() == "29.6 fps · 41 ms latency"
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (0, False),
+        ("0", False),
+        ("rtsp://camera.local/stream1", False),
+        ("http://camera.local/video.mjpg", False),
+        ("C:/videos/demo.mp4", True),
+        ("/srv/clips/gate.MKV", True),
+        ("clip.avi", True),
+        ("notes.txt", False),
+    ],
+)
+def test_is_video_file(source: int | str, expected: bool) -> None:
+    assert is_video_file(source) is expected
 
 
 def test_record_writes_snapshot_and_row(client, app, db: Session, tmp_path) -> None:
@@ -463,10 +493,10 @@ def test_record_writes_snapshot_and_row(client, app, db: Session, tmp_path) -> N
     assert (tmp_path / "snaps" / filename).is_file()
 
 
-def _write_test_video(path: Path, frames: int = 15) -> None:
-    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 10, (320, 240))
+def _write_test_video(path: Path, frames: int = 15, fps: int = 10) -> None:
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), fps, (320, 240))
     for i in range(frames):
-        frame = np.full((240, 320, 3), i * 10, np.uint8)
+        frame = np.full((240, 320, 3), (i * 10) % 256, np.uint8)
         writer.write(frame)
     writer.release()
 
@@ -501,3 +531,92 @@ def test_pipeline_reports_unavailable_camera(client, app, tmp_path) -> None:
         assert "Cannot open camera source" in (pipeline.status.last_error or "")
     finally:
         pipeline.stop()
+
+
+def _wait_for(condition, timeout: float = 5.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while not condition() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    return condition()
+
+
+def test_video_file_loops_and_is_played_in_real_time(client, app, tmp_path) -> None:
+    video = tmp_path / "short.avi"
+    _write_test_video(video, frames=5, fps=50)
+    pipeline = make_pipeline(app, tmp_path, [], source=str(video))
+    pipeline.start()
+    try:
+        assert _wait_for(lambda: pipeline.status.frames_captured >= 15)  # 3 times round
+        assert pipeline.status.camera_connected
+        assert 25 < pipeline.status.capture_fps < 75  # paced at the file's 50 fps
+    finally:
+        pipeline.stop()
+
+
+def test_slow_processing_drops_stale_frames_instead_of_lagging(client, app, tmp_path) -> None:
+    video = tmp_path / "busy.avi"
+    _write_test_video(video, frames=30, fps=50)
+    # Each frame takes 100 ms to analyse while the camera delivers one every 20 ms.
+    pipeline = make_pipeline(app, tmp_path, [], source=str(video), detector=StubDetector([], 0.1))
+    pipeline.start()
+    try:
+        assert _wait_for(lambda: pipeline.status.frames_processed >= 5)
+        status = pipeline.status
+        assert status.frames_dropped >= 2 * status.frames_processed
+        # Always the newest frame: latency stays near one processing step, not a backlog.
+        assert 0 < status.latency_ms < 400
+        assert status.fps > 0
+    finally:
+        pipeline.stop()
+
+
+def test_events_are_recorded_in_the_background(client, app, db: Session, tmp_path) -> None:
+    video = tmp_path / "event.avi"
+    _write_test_video(video, frames=10, fps=25)
+    pipeline = make_pipeline(
+        app, tmp_path, [(100, 100, 200, 300, 0.9, MALE_VIOLATION)], source=str(video)
+    )
+    pipeline.start()
+    try:
+        assert _wait_for(lambda: pipeline.status.frames_processed >= 3)
+    finally:
+        pipeline.stop()  # waits for events already raised to be written
+    (row,) = db.query(Violation).all()  # one event: the cooldown suppresses repeats
+    assert row.type == "uniform"
+    assert (tmp_path / "snaps" / row.snapshot_path.removeprefix("violations/")).is_file()
+
+
+def test_live_status_without_pipeline(client) -> None:
+    response = client.get("/api/v1/video_feed/status")
+    assert response.status_code == 200
+    assert response.json()["enabled"] is False
+    assert response.json()["running"] is False
+
+
+def test_live_status_reports_pipeline_metrics(client, app, tmp_path) -> None:
+    pipeline = make_pipeline(app, tmp_path, [])
+    status = pipeline.status
+    status.engine, status.fps, status.capture_fps = "openvino · GPU", 29.94, 30.02
+    status.inference_ms, status.latency_ms = 14.26, 38.81
+    status.frames_processed, status.frames_dropped = 1200, 7
+    status.camera_connected = status.running = True
+    app.state.pipeline = pipeline
+    try:
+        body = client.get("/api/v1/video_feed/status").json()
+    finally:
+        app.state.pipeline = None
+    assert body == {
+        "enabled": True,
+        "running": True,
+        "camera_id": "test-cam",
+        "camera_connected": True,
+        "model_loaded": True,
+        "engine": "openvino · GPU",
+        "fps": 29.9,
+        "capture_fps": 30.0,
+        "inference_ms": 14.3,
+        "latency_ms": 38.8,
+        "frames_processed": 1200,
+        "frames_dropped": 7,
+        "error": None,
+    }

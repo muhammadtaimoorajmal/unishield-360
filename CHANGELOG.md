@@ -6,6 +6,53 @@ Each `0.N.0` release corresponds to roadmap module *N* (see [`docs/roadmap.md`](
 
 ## [Unreleased]
 
+## [0.10.0] — 2026-12-15 · Module 10: Inference engine
+
+### Added
+
+- **Inference engines** (`app/cv/inference.py`). The detection model now runs on the fastest engine that works on the machine:
+  - **ONNX Runtime**, the new default, with full graph optimisation. It uses CUDA, DirectML or CoreML when the installed build provides them, and the CPU otherwise;
+  - **Intel OpenVINO**, an optional extra (`pip install -e ".[openvino]"`) that runs the model on Intel integrated or discrete graphics and NPUs;
+  - **OpenCV DNN**, kept as the fallback of last resort.
+
+  `auto` prefers OpenVINO on an Intel GPU or NPU, then ONNX Runtime, then OpenCV. A configured engine or device that cannot start falls back to the automatic choice with a warning, so a wrong setting never switches detection off.
+- Settings `UNISHIELD_INFERENCE_ENGINE`, `UNISHIELD_INFERENCE_DEVICE`, `UNISHIELD_INFERENCE_THREADS` and `UNISHIELD_INFERENCE_PRECISION` (OpenVINO GPU precision: exact FP32 by default, FP16 opt-in), and `UNISHIELD_STREAM_JPEG_QUALITY` for the live stream.
+- `GET /api/v1/video_feed/status` (administrators and security officers): published and captured frame rates, detection time, delay from camera to screen, skipped frames and the engine in use.
+- **Live performance on the monitoring page**, in English and Urdu: frame rate, delay on screen, detection time, engine and device, and skipped frames, refreshed every 2 seconds. The frame rate also appears next to the camera's *Live* badge.
+- `python -m unishield_ml benchmark --compare` measures every engine and device available on the machine side by side. `benchmark`, `evaluate` and `prelabel` accept `--engine`, `--device`, `--threads` and `--precision`. Evaluation reports name the engine they ran on, and benchmarks show the processor's model name. CI publishes the comparison for its runners.
+- A video file used as the camera source plays at its own frame rate and loops, for demonstrations without a camera.
+
+### Changed
+
+- **Live video stays current.** The video pipeline now runs three threads:
+  - a capture thread reads the camera continuously and keeps only the newest frame;
+  - a processing thread always analyses that newest frame;
+  - an evidence thread writes snapshots and database rows in the background.
+
+  When analysis is slower than the camera, old frames are skipped and counted instead of queued, so the picture is never more than one processing step behind (audit A-24). Live cameras are asked for a one-frame driver buffer, and local webcams for the processing resolution.
+- The detector runs the model once at start-up. This warm-up makes the first camera frame as fast as the rest, and reports a model whose output does not match its class names before the first frame instead of on it.
+- `/health/ready` names the engine and device, and reports the camera's delay as well as its frame rate.
+- The monitoring page's overlay legend now matches what the video draws: green for a man in uniform or a woman, red for a man not in uniform, and the red line between a man and a woman who are close together (audit A-25).
+- The video card on the monitoring page no longer stretches to the height of the side panel.
+
+### Performance
+
+Measured on a laptop with an Intel Core i5-1334U (640 × 480 frames, total detection time per frame):
+
+| Engine and device | v0.9.0 | v0.10.0 |
+| --- | ---: | ---: |
+| OpenCV · CPU | 70.9 ms (14 fps) | 40.0 ms (25 fps), with OpenCV 5.1 |
+| ONNX Runtime · CPU (default) | — | 36.5 ms (27 fps) |
+| OpenVINO · Iris Xe graphics, FP32 | — | 16.4 ms (61 fps) |
+| OpenVINO · Iris Xe graphics, FP16 | — | 12.1 ms (82 fps) |
+
+End to end, the live pipeline on that laptop runs at the camera's full 30 frames per second, with about 20 ms from camera to screen and no skipped frames.
+
+### Dependencies
+
+- Added `onnxruntime` 1.32 (core) and an optional `openvino` extra.
+- The locked backend image now uses OpenCV 5.1 and SQLAlchemy 2.1, which the version ranges already allowed. The full test suite passes on both.
+
 ## [0.9.0] — 2026-12-15 · Module 9: Class taxonomy & honest evaluation
 
 ### Added
@@ -306,7 +353,8 @@ Each `0.N.0` release corresponds to roadmap module *N* (see [`docs/roadmap.md`](
 - Obsolete scripts: a broken seed script, an ad-hoc migration, scratch test scripts and an empty `test.db`.
 - Orphaned bytecode from deleted classifiers and unused `create-next-app` assets.
 
-[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.6.1...v0.7.0

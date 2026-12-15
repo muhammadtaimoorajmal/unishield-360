@@ -28,6 +28,7 @@ from app.schemas.common import (
 )
 from app.schemas.course import CourseCreate, CourseRead, ScheduleItem
 from app.schemas.user import UserCreate, UserRead, UserUpdate
+from app.schemas.video import LiveVideoStatus
 from app.schemas.violation import ViolationRead, ViolationSummary
 
 __all__ = [
@@ -44,6 +45,7 @@ __all__ = [
     "CourseRead",
     "EnrollmentCreate",
     "EnrollmentRead",
+    "LiveVideoStatus",
     "LivenessResponse",
     "LoginRequest",
     "MarkAttendanceResponse",

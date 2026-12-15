@@ -10,7 +10,8 @@ import { DetailRow, PageHeader } from "@/components/ui/display";
 import { type MessageKeys, useI18n } from "@/i18n";
 import { apiUrl } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import type { Readiness } from "@/lib/types";
+import { formatNumber } from "@/lib/format";
+import type { LiveVideoStatus, Readiness } from "@/lib/types";
 import { useApiQuery } from "@/lib/use-api";
 
 const subscribeNever = () => () => {};
@@ -19,11 +20,14 @@ const streamUrlInBrowser = () => apiUrl("/api/v1/video_feed");
 /** The server setting that switches the camera pipeline on (a name, not translated). */
 const CAMERA_SETTING = "UNISHIELD_CAMERA_ENABLED";
 
+/** The colours the server draws on the video (app/cv/pipeline.py), as CSS. */
 const LEGEND: { swatch: string; label: MessageKeys }[] = [
-  { swatch: "bg-[#00ff00]", label: "monitoring.legend.compliant" },
-  { swatch: "bg-[#ff0000]", label: "monitoring.legend.violation" },
-  { swatch: "bg-[#a0a0a0]", label: "monitoring.legend.notApplied" },
+  { swatch: "bg-[#28aa3c]", label: "monitoring.legend.compliant" },
+  { swatch: "bg-[#dc2828]", label: "monitoring.legend.violation" },
+  { swatch: "h-0.5 rounded-none bg-[#dc2828]", label: "monitoring.legend.proximity" },
 ];
+
+const oneDecimal = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
 
 export function LiveMonitoring() {
   const { t, rich } = useI18n();
@@ -36,6 +40,8 @@ export function LiveMonitoring() {
   const viewer = useRef<HTMLDivElement>(null);
   const image = useRef<HTMLImageElement>(null);
   const health = useApiQuery<Readiness>("/health/ready", { refreshMs: 10_000 });
+  const video = useApiQuery<LiveVideoStatus>("/api/v1/video_feed/status", { refreshMs: 2_000 });
+  const stats = video.data?.running && video.data.camera_connected ? video.data : undefined;
 
   const camera = health.data?.components.camera;
   const model = health.data?.components.model;
@@ -70,7 +76,7 @@ export function LiveMonitoring() {
         }
       />
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
         <Card className="overflow-hidden">
           <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
             <div className="flex items-center gap-2.5">
@@ -82,6 +88,11 @@ export function LiveMonitoring() {
               <Badge tone={live ? "danger" : "neutral"}>
                 {t(live ? "monitoring.feed.live" : offline ? "monitoring.feed.offline" : "monitoring.feed.connecting")}
               </Badge>
+              {live && stats && (
+                <span className="tabular text-xs text-muted-foreground">
+                  {t("monitoring.pipeline.frameRateValue", { value: formatNumber(stats.fps, oneDecimal) })}
+                </span>
+              )}
             </div>
             <div className="flex items-center gap-1">
               <Button variant="ghost" size="icon-sm" onClick={retry} aria-label={t("monitoring.feed.reconnect")}
@@ -153,11 +164,37 @@ export function LiveMonitoring() {
                 <DetailRow label={t("monitoring.pipeline.camera")}>
                   <StatusText status={camera?.status} />
                 </DetailRow>
-                <DetailRow label={t("monitoring.pipeline.throughput")}>
-                  <bdi className="tabular">{camera?.status === "ok" ? camera.detail : "—"}</bdi>
-                </DetailRow>
                 <DetailRow label={t("monitoring.pipeline.model")}>
                   <StatusText status={model?.status} />
+                </DetailRow>
+                <DetailRow label={t("monitoring.pipeline.frameRate")}>
+                  {stats ? (
+                    <span className="tabular" title={t("monitoring.pipeline.cameraRate", {
+                      value: formatNumber(stats.capture_fps, oneDecimal),
+                    })}>
+                      {t("monitoring.pipeline.frameRateValue", { value: formatNumber(stats.fps, oneDecimal) })}
+                    </span>
+                  ) : (
+                    <Dash />
+                  )}
+                </DetailRow>
+                <DetailRow label={t("monitoring.pipeline.delay")}>
+                  <Milliseconds value={stats?.latency_ms} />
+                </DetailRow>
+                <DetailRow label={t("monitoring.pipeline.detection")}>
+                  <Milliseconds value={stats?.model_loaded ? stats.inference_ms : undefined} />
+                </DetailRow>
+                <DetailRow label={t("monitoring.pipeline.engine")}>
+                  {video.data?.engine ? <Engine label={video.data.engine} /> : <Dash />}
+                </DetailRow>
+                <DetailRow label={t("monitoring.pipeline.skipped")}>
+                  {stats ? (
+                    <span className="tabular" title={t("monitoring.pipeline.skippedHint")}>
+                      {formatNumber(stats.frames_dropped)}
+                    </span>
+                  ) : (
+                    <Dash />
+                  )}
                 </DetailRow>
               </dl>
             </CardBody>
@@ -214,6 +251,41 @@ function StatusText({ status }: { status: string | undefined }) {
   // An unknown status from the server is shown as it is.
   if (!known) return <bdi className="text-muted-foreground">{status}</bdi>;
   return <span className={known[1]}>{t(known[0])}</span>;
+}
+
+function Dash() {
+  return <span className="text-muted-foreground">—</span>;
+}
+
+/**
+ * "openvino · GPU (Intel Iris Xe Graphics)": the engine, then the device on its own line.
+ * Each line follows the page direction; the names inside are isolated left-to-right text.
+ */
+function Engine({ label }: { label: string }) {
+  const [engine, ...device] = label.split(" · ");
+  // Engine and device names come from the server and are not translated.
+  return (
+    <span className="block whitespace-normal leading-snug" title={label}>
+      <span className="block">
+        <bdi>{engine}</bdi>
+      </span>
+      {device.length > 0 && (
+        <span className="block text-xs font-normal text-muted-foreground">
+          <bdi>{device.join(" · ")}</bdi>
+        </span>
+      )}
+    </span>
+  );
+}
+
+function Milliseconds({ value }: { value: number | undefined }) {
+  const { t } = useI18n();
+  if (value === undefined || value <= 0) return <Dash />;
+  return (
+    <span className="tabular">
+      {t("monitoring.pipeline.milliseconds", { value: formatNumber(Math.round(value)) })}
+    </span>
+  );
 }
 
 function Policy({ icon, tone, title, text }: { icon: React.ReactNode; tone: string; title: string; text: string }) {

@@ -51,6 +51,8 @@ services:
       UNISHIELD_CAMERA_ID: ${UNISHIELD_CAMERA_ID:-camera-1}
       UNISHIELD_CAMERA_SOURCE: ${UNISHIELD_CAMERA_SOURCE:-0}
       UNISHIELD_CAMERA_MIRROR: ${UNISHIELD_CAMERA_MIRROR:-false}
+      UNISHIELD_INFERENCE_ENGINE: ${UNISHIELD_INFERENCE_ENGINE:-auto}
+      UNISHIELD_INFERENCE_THREADS: ${UNISHIELD_INFERENCE_THREADS:-0}
       UNISHIELD_LOG_LEVEL: ${UNISHIELD_LOG_LEVEL:-INFO}
       # Only the proxy can reach the backend (it publishes no port), so its
       # X-Forwarded-For header is trusted for the real client address.

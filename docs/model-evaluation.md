@@ -187,20 +187,32 @@ A new model is adopted only if it does at least as well as the current one on th
 `benchmark` times every stage of detection on the machine it runs on:
 
 ```bash
-python -m unishield_ml benchmark                       # synthetic frames
+python -m unishield_ml benchmark                       # synthetic frames, fastest engine
 python -m unishield_ml benchmark --source clip.mp4     # real frames
+python -m unishield_ml benchmark --compare             # every engine and device on this machine
+python -m unishield_ml benchmark --engine openvino --device gpu --precision f16
 ```
 
-Baseline measured on the development laptop (Intel 13th-generation mobile CPU, 12 threads, OpenCV 4.14 DNN on the CPU, 640 × 480 frames):
+`evaluate` and `prelabel` accept the same `--engine`, `--device`, `--threads` and `--precision` options, so accuracy can be checked on the engine a site will run.
 
-| Stage | Mean |
-| --- | ---: |
-| Pre-processing (letterbox) | 2.6 ms |
-| Network | 68.1 ms |
-| Decoding and NMS | 0.3 ms |
-| **Total** | **70.9 ms (about 14 frames per second)** |
+Measured on the development laptop (Intel Core i5-1334U with Iris Xe graphics, 640 × 480 frames, 200 runs each):
 
-v0.9.0 replaced the per-row Python decoding loop (6.7 ms per frame) with vectorised NumPy (0.3 ms). The network itself is now the cost; the next module moves it to ONNX Runtime with hardware acceleration. The CI pipeline publishes the same benchmark for its runners on every push.
+| Engine and device | Network | Total per frame | Frames per second |
+| --- | ---: | ---: | ---: |
+| OpenVINO · Intel Iris Xe graphics (FP32, default) | 13.7 ms | 16.4 ms | 61 |
+| OpenVINO · Intel Iris Xe graphics (FP16) | 9.5 ms | 12.1 ms | 82 |
+| ONNX Runtime · CPU | 32.6 ms | 36.5 ms | 27 |
+| OpenCV 5.1 DNN · CPU | 37.0 ms | 40.0 ms | 25 |
+| OpenVINO · CPU | 40.0 ms | 42.9 ms | 23 |
+| *OpenCV 4.14 DNN · CPU (v0.9.0)* | *68.1 ms* | *70.9 ms* | *14* |
+
+Pre-processing (letterbox) takes about 2.5 ms and decoding with NMS about 0.3 ms on every engine. End to end, the live pipeline on this laptop runs at the camera's full 30 frames per second with about 20 ms between a frame leaving the camera and its annotated version being published, and no skipped frames. The CI pipeline publishes the benchmark for its runners on every push.
+
+How to read the numbers:
+
+- **Total per frame** decides the frame rate of one camera. Above 33 ms, a 30 fps camera's frames are skipped (never queued), so the picture stays current but updates less often.
+- **FP16** is opt-in (`UNISHIELD_INFERENCE_PRECISION=f16`): on this model it moves some boxes by a few pixels compared with the trained network. Check accuracy with `evaluate --precision f16` before using it.
+- One machine serves several cameras by sharing the detector; per-camera workers arrive in Module 12.
 
 ## Privacy and consent
 

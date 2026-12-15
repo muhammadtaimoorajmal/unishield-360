@@ -123,6 +123,29 @@ export type Readiness = {
   components: Record<string, ComponentHealth>;
 };
 
+/** Live performance of the camera pipeline (`/api/v1/video_feed/status`). */
+export type LiveVideoStatus = {
+  enabled: boolean;
+  running: boolean;
+  camera_id: string | null;
+  camera_connected: boolean;
+  model_loaded: boolean;
+  /** Inference engine and device, e.g. "openvino · GPU (Intel Iris Xe Graphics)". Not translated. */
+  engine: string | null;
+  /** Annotated frames shown per second. */
+  fps: number;
+  /** Frames delivered by the camera per second. */
+  capture_fps: number;
+  /** Detector time per frame, in milliseconds. */
+  inference_ms: number;
+  /** Camera frame to annotated frame on screen, in milliseconds. */
+  latency_ms: number;
+  frames_processed: number;
+  /** Camera frames skipped because a newer one was ready. */
+  frames_dropped: number;
+  error: string | null;
+};
+
 export type AuditAction =
   | "signed_in"
   | "signed_out"

@@ -162,7 +162,7 @@ jobs:
           {
             echo "### Detector speed on the CI runner"
             echo '```text'
-            python -m unishield_ml benchmark --runs 30
+            python -m unishield_ml benchmark --compare --runs 30
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
 

@@ -69,6 +69,10 @@ def _start_pipeline(application: FastAPI, settings: Settings) -> None:
         settings.model_path,
         confidence_threshold=settings.detection_confidence,
         nms_iou_threshold=settings.detection_nms_iou,
+        engine=settings.inference_engine,
+        device=settings.inference_device,
+        threads=settings.inference_threads,
+        precision=settings.inference_precision,
     )
     pipeline = VideoPipeline(
         camera_id=settings.camera_id,
@@ -82,6 +86,7 @@ def _start_pipeline(application: FastAPI, settings: Settings) -> None:
         cooldown_seconds=settings.violation_cooldown_seconds,
         reconnect_seconds=settings.camera_reconnect_seconds,
         head_expansion=settings.detection_head_expansion,
+        jpeg_quality=settings.stream_jpeg_quality,
     )
     pipeline.start()
     application.state.pipeline = pipeline

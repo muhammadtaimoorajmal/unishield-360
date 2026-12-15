@@ -76,7 +76,7 @@ def readiness(request: Request, response: Response) -> ReadinessResponse:
             else ComponentHealth(status="down", detail="model not loaded")
         )
         components["camera"] = (
-            ComponentHealth(status="ok", detail=f"{pipeline_status.fps:.1f} fps")
+            ComponentHealth(status="ok", detail=pipeline.camera_summary())
             if pipeline_status.camera_connected
             else ComponentHealth(status="down", detail=pipeline_status.last_error)
         )

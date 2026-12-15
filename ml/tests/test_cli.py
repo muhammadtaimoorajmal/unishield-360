@@ -150,3 +150,58 @@ def test_prelabel_and_evaluate_with_real_model(make_dataset, tmp_path: Path, cap
     assert report["overall"]["missed_people"] == 1
     assert report["model"]["classes"][6] == "Female"
     assert len(report["model"]["sha256"]) == 64
+
+
+@requires_model
+def test_benchmark_compare_measures_every_engine(capsys) -> None:
+    from unishield_ml.benchmark import engine_options
+
+    assert main(["benchmark", "--compare", "--runs", "2", "--warmup", "1", "--json"]) == 0
+    results = json.loads(capsys.readouterr().out)
+    engines = {r["engine"] for r in results}
+    assert len(engines) == len(results)  # no engine is measured twice
+    assert "opencv · CPU" in engines
+    assert "onnxruntime · CPU" in engines
+    assert len(results) <= len(engine_options())
+
+
+@requires_model
+def test_benchmark_compare_table(capsys) -> None:
+    assert main(["benchmark", "--compare", "--runs", "2", "--warmup", "1"]) == 0
+    out = capsys.readouterr().out
+    assert "opencv / CPU" in out  # plain console text, no middle dot
+    assert "Fastest:" in out
+
+
+@requires_model
+def test_benchmark_with_a_chosen_engine(capsys) -> None:
+    args = ["benchmark", "--runs", "2", "--warmup", "1", "--engine", "opencv", "--json"]
+    assert main(args) == 0
+    assert json.loads(capsys.readouterr().out)["engine"] == "opencv · CPU"
+
+
+def test_engine_options_reach_the_detector(
+    make_dataset, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    seen: dict[str, object] = {}
+
+    class RecordingDetector(FakeDetector):
+        def __init__(self, *args, **kwargs) -> None:
+            super().__init__(*args, **kwargs)
+            seen.update(kwargs)
+
+    monkeypatch.setattr(evaluation, "PersonDetector", RecordingDetector)
+    monkeypatch.setattr(evaluation, "sha256_of", lambda _p: "0" * 64)
+    data = make_dataset({"test": {"a__000001": ["1 0.2 0.5 0.2 0.8"]}})
+    args = ["evaluate", str(data), "--out", str(tmp_path / "r"), "--no-error-images"]
+    assert main([*args, "--engine", "openvino", "--device", "gpu", "--precision", "f16"]) == 0
+    assert seen["engine"] == "openvino"
+    assert seen["device"] == "gpu"
+    assert seen["precision"] == "f16"
+    assert seen["threads"] == 0
+
+
+def test_engine_choices_are_validated(capsys) -> None:
+    with pytest.raises(SystemExit):
+        main(["benchmark", "--engine", "tensorrt"])
+    assert "invalid choice" in capsys.readouterr().err

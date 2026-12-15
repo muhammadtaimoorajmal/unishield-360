@@ -96,7 +96,17 @@ UNISHIELD_CAMERA_SOURCE=rtsp://user:password@192.168.1.50:554/stream1
 
 On Linux hosts a USB camera can be passed through by adding `devices: ["/dev/video0:/dev/video0"]` to the backend service and setting `UNISHIELD_CAMERA_SOURCE=0`.
 
-For a development machine with a webcam, run the backend natively (see the [README](../README.md#-quick-start)). Several cameras per installation and dedicated video workers arrive in Module 12.
+For a development machine with a webcam, run the backend natively (see the [README](../README.md#get-started)). Several cameras per installation and dedicated video workers arrive in Module 12.
+
+### Detection speed
+
+The backend image runs the model with ONNX Runtime on the CPU (about 27 frames per second on a recent laptop processor; the start-up log and `/health/ready` name the engine). For more speed:
+
+- **Intel graphics or NPU** (most Intel laptops and mini PCs): run the backend natively with `pip install -e ".[openvino]"`. On an Iris Xe laptop this reaches about 60 frames per second of detection, more than a 30 fps camera delivers.
+- **NVIDIA GPU:** run the backend natively with `onnxruntime-gpu` installed in place of `onnxruntime`.
+- **Several CPU cores per camera:** set `UNISHIELD_INFERENCE_THREADS` to divide the cores between processes.
+
+Measure the server with `python -m unishield_ml benchmark --compare` before choosing hardware; see [model-evaluation.md](model-evaluation.md#speed).
 
 ## Configuration reference
 
@@ -111,6 +121,7 @@ The Compose settings are documented in [`.env.example`](../.env.example). Every 
 | `UNISHIELD_HTTP_PORT` / `UNISHIELD_HTTPS_PORT` | `8080` / `8443` | Host ports of the proxy |
 | `UNISHIELD_COOKIE_SECURE` | `true` | HTTPS-only cookies (browsers accept them on `http://localhost`) |
 | `UNISHIELD_CAMERA_ENABLED` / `_SOURCE` / `_ID` | `false` / `0` / `camera-1` | Video source |
+| `UNISHIELD_INFERENCE_ENGINE` / `_THREADS` | `auto` / `0` | Inference engine and CPU threads |
 | `UNISHIELD_IMAGE_REGISTRY` / `UNISHIELD_VERSION` | `ghcr.io/muhammadtaimoorajmal` / `latest` | Which images to run |
 
 ## Building images yourself

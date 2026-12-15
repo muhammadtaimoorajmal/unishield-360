@@ -1,7 +1,19 @@
 """Background video pipeline: capture → detect → track → policy rules → events.
 
-Lifecycle: the camera is opened in the worker thread when :meth:`VideoPipeline.start`
-is called (never at import time), and is reopened automatically after failures.
+Two threads keep live video smooth and current:
+
+* the **capture** thread reads the camera as fast as it delivers frames and keeps
+  only the newest one, so a slow step never builds up a backlog of old frames;
+* the **processing** thread always takes the newest frame, runs detection, tracking
+  and the policy rules, and publishes the annotated frame.
+
+When processing is slower than the camera, frames are dropped (and counted) instead
+of queued, so the picture on screen is never more than one frame behind. Events are
+written to disk and the database on a third, background thread.
+
+Lifecycle: the camera is opened when :meth:`VideoPipeline.start` is called (never at
+import time) and is reopened automatically after failures. A video file used as a
+source plays at its own frame rate and loops, which is useful for demonstrations.
 Each processed frame is JPEG-encoded once and shared with every MJPEG viewer.
 """
 
@@ -12,6 +24,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -35,6 +48,12 @@ logger = logging.getLogger(__name__)
 DEFAULT_HEAD_EXPANSION = 0.45
 MAX_CONSECUTIVE_READ_FAILURES = 30
 MJPEG_BOUNDARY = "frame"
+DEFAULT_JPEG_QUALITY = 80
+VIDEO_FILE_SUFFIXES = frozenset(
+    {".avi", ".m4v", ".mkv", ".mov", ".mp4", ".mpeg", ".mpg", ".webm", ".wmv"}
+)
+# Weight of the newest sample in the moving averages of rates and latencies.
+SMOOTHING = 0.1
 
 GREEN, RED, WHITE = (60, 170, 40), (40, 40, 220), (255, 255, 255)
 
@@ -52,11 +71,35 @@ class PipelineStatus:
     running: bool = False
     camera_connected: bool = False
     model_loaded: bool = False
+    #: Inference engine and device, e.g. ``onnxruntime · CPU``.
+    engine: str = ""
+    frames_captured: int = 0
     frames_processed: int = 0
+    #: Camera frames replaced by a newer one before they could be processed.
+    frames_dropped: int = 0
     last_frame_at: float | None = None
     last_error: str | None = None
+    #: Annotated frames published per second (what viewers see).
     fps: float = 0.0
+    #: Frames delivered by the camera per second.
+    capture_fps: float = 0.0
+    #: Detector time per frame: pre-processing, network and decoding.
     inference_ms: float = 0.0
+    #: Time from a frame leaving the camera to its annotated version being published.
+    latency_ms: float = 0.0
+
+
+def _smooth(current: float, sample: float) -> float:
+    return sample if current == 0 else (1 - SMOOTHING) * current + SMOOTHING * sample
+
+
+def is_video_file(source: int | str) -> bool:
+    """Whether the source is a local video file (paced and looped) rather than a camera."""
+    return (
+        isinstance(source, str)
+        and "://" not in source
+        and Path(source).suffix.lower() in VIDEO_FILE_SUFFIXES
+    )
 
 
 def expand_upwards(detection: Detection, ratio: float) -> Detection:
@@ -110,6 +153,7 @@ class VideoPipeline:
         cooldown_seconds: float = 60.0,
         reconnect_seconds: float = 5.0,
         head_expansion: float = DEFAULT_HEAD_EXPANSION,
+        jpeg_quality: int = DEFAULT_JPEG_QUALITY,
     ) -> None:
         self.camera_id = camera_id
         self.source = source
@@ -123,39 +167,65 @@ class VideoPipeline:
         self.cooldown_seconds = cooldown_seconds
         self.reconnect_seconds = reconnect_seconds
         self.head_expansion = head_expansion
+        self.jpeg_quality = jpeg_quality
+        self.is_file = is_video_file(source)
 
         self.tracker = CentroidTracker(max_disappeared=15, max_distance=150)
         self.proximity = GenderProximityAnalyzer(proximity_threshold_pixels=proximity_threshold_px)
 
         self._cooldowns: dict[str, float] = {}
         self._stop = threading.Event()
-        self._thread: threading.Thread | None = None
+        self._threads: list[threading.Thread] = []
         self._capture: cv2.VideoCapture | None = None
+        self._recorder: ThreadPoolExecutor | None = None
 
+        # Newest camera frame: (sequence number, frame, monotonic capture time).
+        self._latest_cond = threading.Condition()
+        self._latest: tuple[int, np.ndarray, float] | None = None
+        self._taken_seq = 0
+
+        # Newest annotated JPEG, shared with every viewer.
         self._frame_cond = threading.Condition()
         self._jpeg: bytes | None = None
         self._frame_seq = 0
-        self._status = PipelineStatus(model_loaded=detector.loaded)
+        self._status = PipelineStatus(
+            model_loaded=detector.loaded, engine=getattr(detector, "engine_label", "")
+        )
 
     # ------------------------------------------------------------------ lifecycle
     def start(self) -> None:
-        if self._thread and self._thread.is_alive():
+        if any(thread.is_alive() for thread in self._threads):
             return
         self._stop.clear()
         self._status.running = True
-        self._thread = threading.Thread(
-            target=self._run, name=f"video-{self.camera_id}", daemon=True
+        self._recorder = ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix=f"events-{self.camera_id}"
         )
-        self._thread.start()
-        logger.info("Video pipeline started (camera=%s, source=%s)", self.camera_id, self.source)
+        self._threads = [
+            threading.Thread(target=target, name=f"{role}-{self.camera_id}", daemon=True)
+            for role, target in (("capture", self._capture_loop), ("video", self._process_loop))
+        ]
+        for thread in self._threads:
+            thread.start()
+        logger.info(
+            "Video pipeline started (camera=%s, source=%s, engine=%s)",
+            self.camera_id,
+            self.source,
+            self._status.engine or "none",
+        )
 
     def stop(self, timeout: float = 5.0) -> None:
         self._stop.set()
-        with self._frame_cond:
-            self._frame_cond.notify_all()
-        if self._thread:
-            self._thread.join(timeout=timeout)
+        for condition in (self._latest_cond, self._frame_cond):
+            with condition:
+                condition.notify_all()
+        for thread in self._threads:
+            thread.join(timeout=timeout)
+        self._threads = []
         self._release_capture()
+        if self._recorder is not None:
+            self._recorder.shutdown(wait=True)  # finish writing events already raised
+            self._recorder = None
         self._status.running = False
         self._status.camera_connected = False
         logger.info("Video pipeline stopped (camera=%s)", self.camera_id)
@@ -169,11 +239,23 @@ class VideoPipeline:
         return self._status
 
     def model_summary(self) -> str:
-        """One-line model description for health checks, e.g. ``3 policy classes · 21 ms``."""
-        taxonomy = self.detector.taxonomy
-        summary = f"{len(taxonomy.policy_class_ids)} policy classes"
+        """One-line model description for health checks.
+
+        For example ``3 policy classes · openvino · GPU (Intel Iris Xe Graphics) · 14 ms/frame``.
+        """
+        parts = [f"{len(self.detector.taxonomy.policy_class_ids)} policy classes"]
+        if self._status.engine:
+            parts.append(self._status.engine)
         if self._status.inference_ms:
-            summary += f" · {self._status.inference_ms:.0f} ms/frame"
+            parts.append(f"{self._status.inference_ms:.0f} ms/frame")
+        return " · ".join(parts)
+
+    def camera_summary(self) -> str:
+        """One-line camera description for health checks, e.g. ``30.0 fps · 45 ms latency``."""
+        status = self._status
+        summary = f"{status.fps:.1f} fps"
+        if status.latency_ms:
+            summary += f" · {status.latency_ms:.0f} ms latency"
         return summary
 
     # ------------------------------------------------------------------ streaming
@@ -194,7 +276,7 @@ class VideoPipeline:
                 f"--{MJPEG_BOUNDARY}\r\nContent-Type: image/jpeg\r\n\r\n".encode() + jpeg + b"\r\n"
             )
 
-    # ------------------------------------------------------------------ worker
+    # ------------------------------------------------------------------ capture
     def _open_capture(self) -> bool:
         capture = cv2.VideoCapture(self.source)
         if not capture.isOpened():
@@ -202,6 +284,13 @@ class VideoPipeline:
             self._status.camera_connected = False
             self._status.last_error = f"Cannot open camera source {self.source!r}"
             return False
+        if not self.is_file:
+            # Keep the driver's queue short: old frames are worse than dropped ones.
+            capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+            if isinstance(self.source, int):
+                # Ask a local camera for the processing size instead of resizing 1080p.
+                capture.set(cv2.CAP_PROP_FRAME_WIDTH, self.frame_size[0])
+                capture.set(cv2.CAP_PROP_FRAME_HEIGHT, self.frame_size[1])
         self._capture = capture
         self._status.camera_connected = True
         self._status.last_error = None
@@ -213,18 +302,31 @@ class VideoPipeline:
             self._capture.release()
             self._capture = None
 
-    def _run(self) -> None:
+    def _file_frame_interval(self) -> float:
+        assert self._capture is not None
+        fps = self._capture.get(cv2.CAP_PROP_FPS) or 25.0
+        return 1.0 / min(max(fps, 1.0), 120.0)
+
+    def _capture_loop(self) -> None:
         failures = 0
+        next_due = 0.0
+        last_read: float | None = None
         while not self._stop.is_set():
-            if self._capture is None and not self._open_capture():
-                logger.warning(
-                    "%s; retrying in %.0f s", self._status.last_error, self.reconnect_seconds
-                )
-                self._stop.wait(self.reconnect_seconds)
-                continue
+            if self._capture is None:
+                if not self._open_capture():
+                    logger.warning(
+                        "%s; retrying in %.0f s", self._status.last_error, self.reconnect_seconds
+                    )
+                    self._stop.wait(self.reconnect_seconds)
+                    continue
+                next_due = time.monotonic()
 
             assert self._capture is not None
             ok, frame = self._capture.read()
+            if not ok and self.is_file and failures == 0:
+                # End of a video file: start again from the first frame.
+                self._capture.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                ok, frame = self._capture.read()
             if not ok:
                 failures += 1
                 if failures >= MAX_CONSECUTIVE_READ_FAILURES:
@@ -239,26 +341,77 @@ class VideoPipeline:
                 continue
             failures = 0
 
+            now = time.monotonic()
+            status = self._status
+            if last_read is not None:
+                status.capture_fps = _smooth(status.capture_fps, 1.0 / max(now - last_read, 1e-6))
+            last_read = now
+            status.frames_captured += 1
+            with self._latest_cond:
+                if self._latest is not None and self._latest[0] != self._taken_seq:
+                    status.frames_dropped += 1
+                seq = self._latest[0] + 1 if self._latest is not None else 1
+                self._latest = (seq, frame, now)
+                self._latest_cond.notify_all()
+
+            if self.is_file:  # play files in real time, as a camera would deliver them
+                next_due = max(next_due + self._file_frame_interval(), now - 1.0)
+                self._stop.wait(max(0.0, next_due - time.monotonic()))
+
+        self._release_capture()
+
+    # ------------------------------------------------------------------ processing
+    def _next_frame(self, last_seq: int) -> tuple[int, np.ndarray, float] | None:
+        """Wait briefly for a frame newer than ``last_seq`` and claim it."""
+        with self._latest_cond:
+            self._latest_cond.wait_for(
+                lambda: (
+                    self._stop.is_set()
+                    or (self._latest is not None and self._latest[0] != last_seq)
+                ),
+                timeout=0.5,
+            )
+            if self._stop.is_set() or self._latest is None or self._latest[0] == last_seq:
+                return None
+            self._taken_seq = self._latest[0]
+            return self._latest
+
+    def _process_loop(self) -> None:
+        last_seq = 0
+        while not self._stop.is_set():
+            claimed = self._next_frame(last_seq)
+            if claimed is None:
+                continue
+            last_seq, frame, captured_at = claimed
             try:
                 annotated, events = self.process_frame(frame)
                 for event in events:
-                    self._record(event)
-                self._publish(annotated)
+                    self._submit(event)
+                self._publish(annotated, captured_at)
             except Exception:  # keep the worker alive; one bad frame must not stop monitoring
                 logger.exception("Error while processing a frame")
                 self._status.last_error = "frame processing error (see logs)"
 
-        self._release_capture()
+    def _submit(self, event: PolicyEvent) -> None:
+        """Record an event in the background, so disk and database never stall the video."""
+        if self._recorder is None:
+            self._record(event)
+            return
+        try:
+            self._recorder.submit(self._record, event)
+        except RuntimeError:  # shutting down
+            self._record(event)
 
-    def _publish(self, frame: np.ndarray) -> None:
-        ok, buffer = cv2.imencode(".jpg", frame)
+    def _publish(self, frame: np.ndarray, captured_at: float | None = None) -> None:
+        ok, buffer = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_quality])
         if not ok:
             return
         now = time.monotonic()
         status = self._status
         if status.last_frame_at is not None:
-            instant = 1.0 / max(now - status.last_frame_at, 1e-6)
-            status.fps = instant if status.fps == 0 else 0.9 * status.fps + 0.1 * instant
+            status.fps = _smooth(status.fps, 1.0 / max(now - status.last_frame_at, 1e-6))
+        if captured_at is not None:
+            status.latency_ms = _smooth(status.latency_ms, (now - captured_at) * 1000)
         status.last_frame_at = now
         status.frames_processed += 1
         with self._frame_cond:

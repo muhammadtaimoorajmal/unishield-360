@@ -17,6 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import cv2
 import numpy as np
@@ -61,6 +62,7 @@ class EvaluationRun:
     split: str
     nms_iou: float
     mean_inference_ms: float
+    engine: str = ""
     skipped_images: list[Path] = field(default_factory=list)
     error_images: list[Path] = field(default_factory=list)
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat(timespec="seconds"))
@@ -80,6 +82,7 @@ class EvaluationRun:
             },
             "runtime": {
                 "mean_inference_ms": round(self.mean_inference_ms, 2),
+                "engine": self.engine,
                 "opencv": cv2.__version__,
                 "machine": platform.platform(),
             },
@@ -148,9 +151,18 @@ def evaluate(
     errors_dir: Path | None = None,
     max_error_images: int = 100,
     progress: Callable[[int, int], None] | None = None,
+    engine_options: dict[str, Any] | None = None,
 ) -> EvaluationRun:
+    """Run the detector on every image of ``split`` and score it against the labels.
+
+    ``engine_options`` (``engine``, ``device``, ``threads``, ``precision``) choose the
+    inference engine, as in the backend settings; the default picks the fastest.
+    """
     detector = PersonDetector(
-        model_path, confidence_threshold=CURVE_CONFIDENCE, nms_iou_threshold=nms_iou
+        model_path,
+        confidence_threshold=CURVE_CONFIDENCE,
+        nms_iou_threshold=nms_iou,
+        **(engine_options or {}),
     )
     if not detector.loaded:
         raise RuntimeError(f"could not load the model {model_path}")
@@ -208,6 +220,7 @@ def evaluate(
         split=split,
         nms_iou=nms_iou,
         mean_inference_ms=float(np.mean(inference_ms)) if inference_ms else 0.0,
+        engine=getattr(detector, "engine_label", ""),
         skipped_images=skipped,
         error_images=error_images,
     )
@@ -232,7 +245,7 @@ def render_markdown(run: EvaluationRun) -> str:
         f"{r.images} images, {r.instances} labelled people",
         f"- **Operating confidence:** {r.conf_threshold} · NMS IoU {run.nms_iou}",
         f"- **Mean detection time:** {run.mean_inference_ms:.1f} ms per image "
-        f"(OpenCV {cv2.__version__})",
+        f"({run.engine or 'OpenCV ' + cv2.__version__})",
         "",
         "## Detection",
         "",

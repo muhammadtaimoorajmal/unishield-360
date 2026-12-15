@@ -11,6 +11,7 @@ from fastapi.responses import StreamingResponse
 from app.api.deps import MONITORING, authenticate_websocket, require_roles
 from app.cv.pipeline import MJPEG_BOUNDARY
 from app.models import User
+from app.schemas import LiveVideoStatus
 
 router = APIRouter(tags=["Live video"])
 logger = logging.getLogger(__name__)
@@ -35,6 +36,33 @@ def video_feed(request: Request, _: MonitoringUser) -> StreamingResponse:
         pipeline.mjpeg_stream(),
         media_type=f"multipart/x-mixed-replace; boundary={MJPEG_BOUNDARY}",
         headers={"Cache-Control": "no-cache, no-store"},
+    )
+
+
+@router.get(
+    "/api/v1/video_feed/status",
+    summary="Live video performance: frame rate, latency, inference time and engine",
+    response_model=LiveVideoStatus,
+)
+def video_status(request: Request, _: MonitoringUser) -> LiveVideoStatus:
+    pipeline = getattr(request.app.state, "pipeline", None)
+    if pipeline is None:
+        return LiveVideoStatus(enabled=False)
+    status = pipeline.status
+    return LiveVideoStatus(
+        enabled=True,
+        running=pipeline.running,
+        camera_id=pipeline.camera_id,
+        camera_connected=status.camera_connected,
+        model_loaded=status.model_loaded,
+        engine=status.engine or None,
+        fps=round(status.fps, 1),
+        capture_fps=round(status.capture_fps, 1),
+        inference_ms=round(status.inference_ms, 1),
+        latency_ms=round(status.latency_ms, 1),
+        frames_processed=status.frames_processed,
+        frames_dropped=status.frames_dropped,
+        error=status.last_error,
     )
 
 

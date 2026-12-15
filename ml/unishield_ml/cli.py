@@ -11,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 
 from app.core.config import REPO_ROOT
+from app.cv.inference import DEVICE_NAMES, ENGINE_NAMES, PRECISIONS
 from app.cv.model_info import load_model_info
 from app.cv.taxonomy import DEFAULT_CLASS_NAMES, POLICY_CLASS_NAMES, Taxonomy
 from unishield_ml import __version__
@@ -28,6 +29,20 @@ def _progress(label: str):
             print(f"\r{label}: {done}/{total}", end="\n" if done == total else "", flush=True)
 
     return report
+
+
+def _engine_options(args: argparse.Namespace) -> dict[str, object]:
+    return {
+        "engine": args.engine,
+        "device": args.device,
+        "threads": args.threads,
+        "precision": args.precision,
+    }
+
+
+def _plain(label: str) -> str:
+    """Engine label for the console, which may not show the middle dot."""
+    return label.replace(" · ", " / ")
 
 
 def _stamp() -> str:
@@ -110,7 +125,12 @@ def cmd_prelabel(args: argparse.Namespace) -> int:
     from unishield_ml.prelabel import prelabel
 
     counts = prelabel(
-        args.images, args.out, args.model, conf_threshold=args.conf, progress=_progress("Drafting")
+        args.images,
+        args.out,
+        args.model,
+        conf_threshold=args.conf,
+        progress=_progress("Drafting"),
+        engine_options=_engine_options(args),
     )
     print(f"Draft labels written to {args.out}")
     for name in POLICY_CLASS_NAMES:
@@ -192,6 +212,7 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
         nms_iou=args.iou,
         errors_dir=None if args.no_error_images else out / "errors",
         progress=_progress("Evaluating"),
+        engine_options=_engine_options(args),
     )
     json_path, md_path = write_reports(run, out)
     print()
@@ -202,15 +223,58 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     return 0
 
 
+def _benchmark_comparison(args: argparse.Namespace) -> int:
+    from unishield_ml.benchmark import engine_options, run_benchmark
+
+    results = []
+    for engine, device in engine_options():
+        options = {**_engine_options(args), "engine": engine, "device": device}
+        result = run_benchmark(
+            args.model,
+            source=args.source,
+            runs=args.runs,
+            warmup=args.warmup,
+            frame_size=(args.width, args.height),
+            **options,
+        )
+        # A requested device that failed falls back to another engine: skip duplicates.
+        if result.engine in {r.engine for r in results}:
+            continue
+        results.append(result)
+    if args.json:
+        print(json.dumps([r.to_dict() for r in results], indent=2))
+        return 0
+    first = results[0]
+    print(
+        f"Model     {first.model} | frames {first.frame_size[0]}x{first.frame_size[1]}"
+        f" ({first.source}) | {first.runs} runs each"
+    )
+    print(f"Machine   {first.cpu}")
+    print(f"{'Engine and device':<52} {'network':>8} {'total':>8} {'p95':>8} {'fps':>7}")
+    baseline = first.total.mean
+    for r in sorted(results, key=lambda r: r.total.mean):
+        speedup = baseline / r.total.mean if r.total.mean else 0.0
+        print(
+            f"{_plain(r.engine):<52} {r.inference.mean:>6.1f}ms {r.total.mean:>6.1f}ms "
+            f"{r.total.p95:>6.1f}ms {r.model_fps:>7.1f}  x{speedup:.1f}"
+        )
+    best = min(results, key=lambda r: r.total.mean)
+    print(f"\nFastest: {_plain(best.engine)}. 'auto' picks it when the backend starts.")
+    return 0
+
+
 def cmd_benchmark(args: argparse.Namespace) -> int:
     from unishield_ml.benchmark import run_benchmark
 
+    if args.compare:
+        return _benchmark_comparison(args)
     result = run_benchmark(
         args.model,
         source=args.source,
         runs=args.runs,
         warmup=args.warmup,
         frame_size=(args.width, args.height),
+        **_engine_options(args),
     )
     if args.json:
         print(json.dumps(result.to_dict(), indent=2))
@@ -219,7 +283,8 @@ def cmd_benchmark(args: argparse.Namespace) -> int:
         f"Model     {result.model} | frames {result.frame_size[0]}x{result.frame_size[1]}"
         f" ({result.source}) | {result.runs} runs"
     )
-    print(f"Machine   {result.cpu} | OpenCV {result.opencv} | {result.threads} threads")
+    print(f"Machine   {result.cpu}")
+    print(f"Engine    {_plain(result.engine)} | OpenCV {result.opencv}")
     print("Stage            mean      p50      p95   (ms)")
     for name, stage in (
         ("pre-processing", result.preprocess),
@@ -289,6 +354,15 @@ def build_parser() -> argparse.ArgumentParser:
     def with_model(p: argparse.ArgumentParser) -> None:
         p.add_argument("--model", type=Path, default=DEFAULT_MODEL, help="ONNX model file")
 
+    def with_engine(p: argparse.ArgumentParser) -> None:
+        group = p.add_argument_group("inference engine (as UNISHIELD_INFERENCE_* in the backend)")
+        group.add_argument("--engine", default="auto", choices=ENGINE_NAMES)
+        group.add_argument("--device", default="auto", choices=DEVICE_NAMES)
+        group.add_argument(
+            "--threads", type=int, default=0, help="CPU threads (0 = engine default)"
+        )
+        group.add_argument("--precision", default="auto", choices=PRECISIONS, help="GPU precision")
+
     p = sub.add_parser("info", help="show the model's classes and their policy roles")
     with_model(p)
     p.set_defaults(func=cmd_info)
@@ -318,6 +392,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", type=Path, default=DATASETS / "drafts", help="output folder")
     p.add_argument("--conf", type=float, default=0.25, help="minimum confidence for a draft box")
     with_model(p)
+    with_engine(p)
     p.set_defaults(func=cmd_prelabel)
 
     p = sub.add_parser("split", help="split a labelled folder into train/val/test by clip")
@@ -344,6 +419,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", type=Path, help="report folder (default ml/runs/eval-<time>)")
     p.add_argument("--no-error-images", action="store_true", help="do not save mistake images")
     with_model(p)
+    with_engine(p)
     p.set_defaults(func=cmd_evaluate)
 
     p = sub.add_parser("train", help="train a detector with Ultralytics (needs ml[train])")
@@ -373,7 +449,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--width", type=int, default=640)
     p.add_argument("--height", type=int, default=480)
     p.add_argument("--json", action="store_true", help="print machine-readable JSON")
+    p.add_argument(
+        "--compare", action="store_true", help="measure every engine and device available here"
+    )
     with_model(p)
+    with_engine(p)
     p.set_defaults(func=cmd_benchmark)
     return parser
 

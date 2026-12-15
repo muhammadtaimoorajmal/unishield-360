@@ -35,7 +35,7 @@ Campus compliance, monitoring and attendance intelligence.<br/>
 ---
 
 > [!NOTE]
-> **Pre-release, version 0.9.** The platform core (accounts and roles, access governance, English and Urdu, the review queue, attendance and eligibility, containerised deployment) works today. The live vision features are being completed module by module towards **v1.0**. Every capability's status is stated in the [table below](#capabilities) and in the [roadmap](docs/roadmap.md).
+> **Pre-release, version 0.10.** The platform core (accounts and roles, access governance, English and Urdu, the review queue, attendance and eligibility, containerised deployment) works today. The live vision features are being completed module by module towards **v1.0**. Every capability's status is stated in the [table below](#capabilities) and in the [roadmap](docs/roadmap.md).
 
 ## Why UniShield 360
 
@@ -57,6 +57,7 @@ Administrators and security officers watch every camera from one screen, with de
 - **Accountable by design.** Every sign-in and account change is recorded with who did it, when and from where, and every review decision with the reviewer and the time.
 - **Two languages, done properly.** The complete interface in English and Urdu, with a true right-to-left layout and the Nastaliq typeface, chosen per user.
 - **Runs on the institution's own servers.** One-command installation with Docker, PostgreSQL and automatic HTTPS. Video and evidence never leave the campus.
+- **Smooth live video.** Detection runs on the fastest hardware in the machine, including Intel integrated graphics, and the picture is never more than one frame behind the camera: 30 frames per second with about 20 ms from camera to screen on an ordinary laptop.
 - **Honest about accuracy.** The detector is measured on footage it has never seen, with published methods and confidence intervals, not on its own training data.
 
 ## Capabilities
@@ -65,6 +66,7 @@ Administrators and security officers watch every camera from one screen, with de
 | --- | --- | --- |
 | **Gender-mixing monitoring** | Male/female pairs within the configured distance, both people captured, events sent to the security review queue | 🟡 Detection, tracking and events work on a pixel-distance rule. Metric (5 m) calibration, minimum duration and walking-together detection: Module 13 |
 | **Uniform compliance (men only)** | Men out of uniform flagged with snapshot evidence; women never evaluated | 🟡 Works on live video with the three policy classes (v0.9.0). Multi-frame confirmation: Module 14 |
+| **Fast inference engine** | ONNX Runtime by default, Intel OpenVINO for Intel GPUs and NPUs, CUDA and DirectML when installed, OpenCV as the fallback; chosen automatically. Newest-frame capture, background evidence writing, and live frame rate, delay and detection time on the monitoring page | 🟢 v0.10.0 ([benchmarks](docs/model-evaluation.md#speed)) |
 | **Detector evaluation and retraining** | Leakage-safe test sets, per-class and per-policy accuracy with confidence intervals, reproducible training and export | 🟢 v0.9.0 ([guide](docs/model-evaluation.md)) |
 | **Security review** | Review queue with evidence viewer, status and policy filters; confirm, dismiss or reopen with undo; reviewer and time recorded | 🟢 v0.6.0 |
 | **Attendance management** | Courses, automatic N-week timetables, theory and lab enrollment, per-session marking | 🟢 Manual marking. Corrections and locking: Modules 21–23 |
@@ -120,12 +122,13 @@ flowchart LR
     end
 
     subgraph Backend["Backend · FastAPI"]
-        DET["Detector<br/>YOLOv8n (ONNX)<br/>3 policy classes"]
+        CAP["Capture thread<br/>newest frame only"]
+        DET["Detector<br/>YOLOv8n · ONNX Runtime / OpenVINO<br/>3 policy classes"]
         TRK["Tracker"]
         POL["Policy rules<br/>gender mixing · uniform (men)"]
         API["REST API<br/>roles · audit · attendance · eligibility"]
         STREAM["Live stream"]
-        DET --> TRK --> POL
+        CAP --> DET --> TRK --> POL
     end
 
     subgraph Storage["Storage"]
@@ -137,7 +140,7 @@ flowchart LR
         UI["Dashboard · live monitoring · review queue<br/>attendance · directories · access log"]
     end
 
-    CAM --> DET
+    CAM --> CAP
     POL -->|events for review| DB
     POL --> EV
     POL --> STREAM
@@ -146,10 +149,11 @@ flowchart LR
     UI <-->|video| STREAM
 ```
 
-1. Each camera frame is letterboxed exactly as in training and passed to the detector, which finds people and gives each one a **policy role**: man in uniform, man not in uniform, or woman.
-2. A tracker follows each person from frame to frame.
-3. Policy rules raise an event when a man and a woman are close together, or when a man is not in uniform. Repeated events for the same people are suppressed for a cooldown period.
-4. Each event is stored with a snapshot and the detector's confidence, and appears in the **review queue**, where a security officer confirms or dismisses it.
+1. A capture thread reads the camera continuously and keeps only the newest frame, so slow processing never builds a backlog of old video.
+2. Each frame is letterboxed exactly as in training and passed to the detector, running on the fastest engine available (an Intel GPU through OpenVINO, ONNX Runtime on the CPU, or CUDA/DirectML), which finds people and gives each one a **policy role**: man in uniform, man not in uniform, or woman.
+3. A tracker follows each person from frame to frame.
+4. Policy rules raise an event when a man and a woman are close together, or when a man is not in uniform. Repeated events for the same people are suppressed for a cooldown period.
+5. Each event is stored in the background, with a snapshot and the detector's confidence, and appears in the **review queue**, where a security officer confirms or dismisses it.
 
 The current and target designs are described in [docs/architecture.md](docs/architecture.md).
 
@@ -159,7 +163,7 @@ The current and target designs are described in [docs/architecture.md](docs/arch
 | --- | --- |
 | Web app | Next.js 16 (App Router, Turbopack), React 19, TypeScript, Tailwind CSS 4, Lucide icons, Sonner |
 | API | Python 3.12+, FastAPI, SQLAlchemy 2, Alembic, Pydantic 2, PyJWT, Argon2 |
-| Computer vision | OpenCV, custom-trained YOLOv8n exported to ONNX, class roles read from model metadata |
+| Computer vision | Custom-trained YOLOv8n exported to ONNX; ONNX Runtime, Intel OpenVINO (optional) and OpenCV inference engines; class roles read from model metadata |
 | Model tooling | `unishield_ml`: evaluation, leakage-safe datasets, Ultralytics training and export, benchmarks |
 | Data | PostgreSQL 17 (SQLite for development), Alembic migrations |
 | Delivery | Docker (multi-architecture, signed provenance), Docker Compose, Caddy (automatic HTTPS), GitHub Actions, CodeQL, Dependabot |
@@ -197,6 +201,7 @@ cd backend
 python -m venv .venv
 # Windows: .venv\Scripts\activate     macOS/Linux: source .venv/bin/activate
 pip install -e ".[dev]"
+pip install -e ".[openvino]"             # optional: Intel graphics/NPU acceleration (fastest on Intel laptops)
 python -m app.db seed                    # optional: synthetic demo data (no real students)
 uvicorn app.main:app --reload            # http://localhost:8000 · interactive API docs at /docs
 ```
@@ -230,7 +235,7 @@ The database schema is created and migrated automatically on start-up. Configura
 
 ## The detection model
 
-UniShield uses a **custom YOLOv8n detector** trained on a project-specific dataset with Ultralytics, exported to ONNX (12.3 MB) and run on the CPU through OpenCV.
+UniShield uses a **custom YOLOv8n detector** trained on a project-specific dataset with Ultralytics, exported to ONNX (12.3 MB). It runs on the fastest inference engine the server has: Intel OpenVINO on Intel graphics or NPUs, ONNX Runtime on the CPU (or CUDA and DirectML GPUs), and OpenCV as the fallback.
 
 | Policy role | Meaning | Used by |
 | --- | --- | --- |
@@ -242,7 +247,16 @@ The backend reads the class names stored in the model file and maps them to thes
 
 **Accuracy.** The training run reported mAP50 0.995. With the Ultralytics formula that is the score of a *perfect* detector, reached from the first epoch, which points to near-duplicate video frames in both training and validation data. Those numbers are therefore not a measure of real-world accuracy. UniShield ships the tools to measure it properly: clip-level splits, leakage checks, and evaluation on footage the model has never seen, reporting per-class precision and recall with 95% confidence intervals, gender accuracy and uniform accuracy. Results on a campus test set will be published in the [model card](ml/README.md).
 
-**Speed.** About 71 ms per frame (about 14 frames per second) on a 13th-generation Intel laptop CPU, measured with `python -m unishield_ml benchmark`. Module 10 moves inference to ONNX Runtime with hardware acceleration.
+**Speed.** Measured with `python -m unishield_ml benchmark --compare` on a laptop with a 13th-generation Intel Core i5-1334U (640 × 480 frames, total detection time per frame):
+
+| Engine and device | Per frame | Frames per second |
+| --- | ---: | ---: |
+| OpenVINO · Intel Iris Xe graphics (FP32) | 16.4 ms | 61 |
+| ONNX Runtime · CPU | 36.5 ms | 27 |
+| OpenCV 5 · CPU (fallback) | 40.0 ms | 25 |
+| OpenCV 4 · CPU (v0.9.0) | 70.9 ms | 14 |
+
+With OpenVINO installed, the live pipeline keeps up with a 30 fps camera, about 20 ms from camera to screen, with no dropped frames.
 
 See the [model card](ml/README.md) and the [model evaluation and data guide](docs/model-evaluation.md).
 
@@ -285,7 +299,7 @@ UniShield 360 is delivered in **30 modules across six phases**. Every module is 
 | --- | --- | --- | --- |
 | 1 · Foundation | 1–6 | Repository, backend architecture, database and migrations, authentication, CI/CD and Docker, design system | ✅ Complete |
 | 2 · Platform | 7–8 | Platform owner and access governance, English and Urdu | ✅ Complete |
-| 3 · Vision control room | 9–17 | Class taxonomy and evaluation, ONNX Runtime, tracking, camera workers, gender-mixing and uniform engines, evidence, real-time alerts, control room | 🔄 In progress (Module 9 ✅) |
+| 3 · Vision control room | 9–17 | Class taxonomy and evaluation, ONNX Runtime, tracking, camera workers, gender-mixing and uniform engines, evidence, real-time alerts, control room | 🔄 In progress (Modules 9–10 ✅) |
 | 4 · Face attendance | 18–20 | Consent-based enrollment, recognition engine, automated attendance with review | ⏳ |
 | 5 · Academic core | 21–25 | Semesters and timetables, people and enrollment, attendance marking, eligibility, reports and student portal | ⏳ |
 | 6 · Ship | 26–30 | Analytics, data governance, end-to-end testing, hardening, v1.0.0 | ⏳ |

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "unishield-backend"
-version = "0.9.0"
+version = "0.10.0"
 description = "UniShield 360 API: campus compliance monitoring, attendance and exam eligibility"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -22,12 +22,17 @@ dependencies = [
     "email-validator>=2.2,<3.0",
     "numpy>=2.0,<3.0",
     "opencv-python-headless>=4.10,<6.0",
+    # Default inference engine (about twice as fast as OpenCV DNN on a CPU).
+    "onnxruntime>=1.20,<2.0",
 ]
 
 [project.optional-dependencies]
 # PostgreSQL driver. Migrations are written for both SQLite and PostgreSQL;
 # PostgreSQL is verified in CI from Module 5 onwards.
 postgres = ["psycopg[binary]>=3.2,<4.0"]
+# Intel OpenVINO: runs the model on Intel integrated/discrete GPUs and NPUs (about
+# 5x faster than the CPU on a laptop). Picked automatically when installed.
+openvino = ["openvino>=2025.0"]
 dev = [
     "pytest>=8.3",
     "pytest-cov>=6.0",

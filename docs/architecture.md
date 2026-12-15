@@ -2,34 +2,39 @@
 
 This document describes the system **as it is today** and the **target architecture** the rebuild is moving towards. It is updated as modules land.
 
-## Current architecture (v0.9.0)
+## Current architecture (v0.10.0)
 
 ```mermaid
 flowchart TB
-    CAM["Camera source<br/>webcam index · stream URL · video file"] --> VP
+    CAM["Camera source<br/>webcam index · stream URL · video file"] --> CAPT
 
     subgraph API["FastAPI process (backend/app)"]
         MW["Middleware<br/>CORS · request ID · access log · 500 handler · security headers"]
         AUTH["Auth & RBAC<br/>app/api/deps.py · JWT + refresh rotation · owner > admin"]
         MEDIA["/api/v1/media (admin, security)"]
-        VP["VideoPipeline thread<br/>app/cv/pipeline.py"]
-        DET["PersonDetector<br/>YOLOv8n ONNX via OpenCV DNN<br/>scores policy classes only"]
+        CAPT["Capture thread<br/>newest frame only, stale frames skipped"]
+        VP["Processing thread<br/>app/cv/pipeline.py"]
+        REC["Evidence writer thread"]
+        DET["PersonDetector<br/>YOLOv8n ONNX · scores policy classes only"]
+        ENG["Inference engine<br/>app/cv/inference.py<br/>OpenVINO GPU/NPU · ONNX Runtime · OpenCV"]
         CLS["Class taxonomy<br/>app/cv/taxonomy.py · names from model metadata"]
         TRK["CentroidTracker"]
         PROX["GenderProximityAnalyzer<br/>pairwise pixel distance"]
         REST["REST routes<br/>app/api/routes/*"]
         SVC["Services<br/>auth · access rules · audit trail · timetable · eligibility"]
         HEALTH["/health/live · /health/ready"]
-        MJPEG["/api/v1/video_feed (MJPEG)"]
-        VP --> DET --> CLS --> TRK --> PROX
+        MJPEG["/api/v1/video_feed (MJPEG)<br/>/api/v1/video_feed/status"]
+        CAPT --> VP --> DET --> CLS --> TRK --> PROX
+        DET --> ENG
+        VP --> REC
         REST --> SVC
         AUTH --> REST
         AUTH --> MEDIA
         AUTH --> MJPEG
     end
 
-    VP -->|violation rows| DB[(SQLite by default<br/>Alembic-managed schema)]
-    VP -->|JPEG evidence| FS[[UNISHIELD_MEDIA_DIR/violations]]
+    REC -->|violation rows| DB[(SQLite by default<br/>Alembic-managed schema)]
+    REC -->|JPEG evidence| FS[[UNISHIELD_MEDIA_DIR/violations]]
     MEDIA --> FS
     VP -->|latest JPEG frame| MJPEG
     REST <--> DB
@@ -39,7 +44,7 @@ flowchart TB
     subgraph WEB["Next.js frontend"]
         P0[Sign-in · session gate · role-aware navigation · English / Urdu]
         P1[Dashboard — event summary, latest events, health]
-        P2[Live monitoring — MJPEG with reconnect]
+        P2[Live monitoring — MJPEG with reconnect, live frame rate and delay]
         P3[Review queue — filters, evidence, undo]
         P4[Attendance — courses, registers, eligibility]
         P5[Students · Users & access · My account]
@@ -65,7 +70,7 @@ flowchart TB
 | `app/models/` | `User`, `RefreshToken`, `AuditEvent`, `Course`, `Enrollment`, `ClassSession`, `AttendanceRecord`, `Violation`, plus `StrEnum` value sets. Enums, uniqueness, ranges and cascades are enforced by the database |
 | `app/schemas/` | Pydantic request and response models, grouped by domain |
 | `app/services/` | `auth.py` (credential checks, session issue, refresh rotation with reuse detection, revocation, signed-in devices), `access.py` (who may manage which accounts and grant which roles), `audit.py` (the audit trail), `timetable.py` (session generation, enrollment coverage, attendance rows) and `eligibility.py` (percentages and bands) — pure logic, unit-tested without HTTP |
-| `app/cv/` | `model_info.py` reads class names and export details from the ONNX file's metadata; `taxonomy.py` maps class names to the three policy roles (`male_compliant`, `male_violation`, `female`) and ignores every other class; `detector.py` training-identical letterbox, ONNX inference, vectorised decoding restricted to policy classes, and NMS, with per-stage timings; `tracker.py`; `proximity.py`; `pipeline.py` the capture thread, overlays, event recording with the detection's confidence, and MJPEG frame sharing. The ML tooling in `ml/` (evaluation, datasets, training) reuses this detector, see [model-evaluation.md](model-evaluation.md) |
+| `app/cv/` | `model_info.py` reads class names and export details from the ONNX file's metadata; `taxonomy.py` maps class names to the three policy roles (`male_compliant`, `male_violation`, `female`) and ignores every other class; `inference.py` the inference engines (ONNX Runtime, OpenVINO, OpenCV), automatic choice of the fastest and fallback when a configured one cannot start; `detector.py` training-identical letterbox, a warm-up run that checks the model's output at start-up, vectorised decoding restricted to policy classes, and NMS, with per-stage timings; `tracker.py`; `proximity.py`; `pipeline.py` the capture, processing and evidence threads, overlays, event recording with the detection's confidence, MJPEG frame sharing and live performance figures. The ML tooling in `ml/` (evaluation, datasets, training) reuses this detector, see [model-evaluation.md](model-evaluation.md) |
 | `app/api/` | `deps.py` authentication (bearer or cookie + CSRF) and `require_roles`. Routes: `health`, `auth`, `users` (and the `/api/v1/audit` access log), `media`, `violations`, `attendance` (and the legacy `/api/v1/attendance/{id}` route), `stream` (MJPEG and the WebSocket placeholder) |
 
 ### Request lifecycle
@@ -79,7 +84,10 @@ flowchart TB
 
 ### Video pipeline lifecycle
 
-- The camera is opened **inside the worker thread** after the server has started. If it cannot be opened, or 30 consecutive reads fail, the thread waits `UNISHIELD_CAMERA_RECONNECT_SECONDS` and tries again; the API stays available throughout.
+- The camera is opened **inside the capture thread** after the server has started. If it cannot be opened, or 30 consecutive reads fail, the thread waits `UNISHIELD_CAMERA_RECONNECT_SECONDS` and tries again; the API stays available throughout. Live cameras are asked for a one-frame driver buffer and, for local webcams, the processing resolution.
+- The capture thread keeps only the newest frame. The processing thread always takes the newest one; a frame replaced before it was taken is counted as skipped. The video on screen is therefore at most one processing step behind the camera, whatever the camera's speed. A video file used as a source plays at its own frame rate and loops.
+- Events are handed to a single evidence-writer thread, so writing a snapshot and a database row never pauses the video. Stopping the pipeline waits for events already raised.
+- The pipeline measures the published and captured frame rates, detection time and the delay from camera to published frame, served at `GET /api/v1/video_feed/status` and summarised in `/health/ready`.
 - Each processed frame is JPEG-encoded once and published through a condition variable. Every MJPEG viewer waits for the next new frame instead of polling.
 - Events are rate-limited per track and type by `UNISHIELD_VIOLATION_COOLDOWN_SECONDS`. Snapshots are written after all overlays are drawn, with collision-free file names.
 - `GET /health/ready` reports the database (including its schema revision), model and camera states; it returns 503 only when the database is unreachable or not migrated.
@@ -101,7 +109,6 @@ The backend and the web app are shipped as container images and run behind a Cad
 
 - The CV pipeline and the attendance system share no data. Violations are not linked to students.
 - The video pipeline still runs inside the API process, with a single camera (separate workers in Module 12).
-- Violation confidence is a fixed placeholder, not the model score (Modules 14–15).
 - The WebSocket endpoint is an echo placeholder. The frontend polls instead (Module 16).
 
 The full list is in [`project-audit.md`](project-audit.md).

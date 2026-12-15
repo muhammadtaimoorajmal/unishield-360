@@ -19,6 +19,7 @@ import shutil
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import cv2
 
@@ -34,10 +35,14 @@ def prelabel(
     conf_threshold: float = 0.25,
     nms_iou: float = 0.4,
     progress: Callable[[int, int], None] | None = None,
+    engine_options: dict[str, Any] | None = None,
 ) -> Counter:
     """Write draft labels for every image under ``source``. Returns objects per class."""
     detector = PersonDetector(
-        model_path, confidence_threshold=conf_threshold, nms_iou_threshold=nms_iou
+        model_path,
+        confidence_threshold=conf_threshold,
+        nms_iou_threshold=nms_iou,
+        **(engine_options or {}),
     )
     if not detector.loaded:
         raise RuntimeError(f"could not load the model {model_path}")

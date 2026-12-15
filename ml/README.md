@@ -139,7 +139,17 @@ Recovered from the checkpoint's embedded `train_args`. The reproducible recipe f
 
 ### Speed
 
-Measured with `python -m unishield_ml benchmark` on the development laptop (Intel 13th-generation mobile CPU, OpenCV 4.14 DNN, CPU only): **70.9 ms per frame**, about 14 frames per second, of which the network takes 68.1 ms. Module 10 moves inference to ONNX Runtime.
+Measured with `python -m unishield_ml benchmark --compare` on the development laptop (Intel Core i5-1334U, 640 × 480 frames, total detection time per frame):
+
+| Engine and device | Network | Total | Frames per second |
+| --- | ---: | ---: | ---: |
+| OpenVINO · Intel Iris Xe graphics, FP32 | 13.7 ms | 16.4 ms | 61 |
+| OpenVINO · Intel Iris Xe graphics, FP16 | 9.5 ms | 12.1 ms | 82 |
+| ONNX Runtime · CPU | 32.6 ms | 36.5 ms | 27 |
+| OpenCV 5.1 DNN · CPU | 37.0 ms | 40.0 ms | 25 |
+| OpenVINO · CPU | 40.0 ms | 42.9 ms | 23 |
+
+The backend picks the fastest engine automatically (`UNISHIELD_INFERENCE_ENGINE=auto`). All engines return the same boxes and scores as OpenCV to within 0.001 (FP32); FP16 on a GPU can move boxes by a few pixels, so it is opt-in. v0.9.0 ran OpenCV 4.14 at 70.9 ms per frame.
 
 ### Intended use and limitations
 

@@ -73,6 +73,16 @@ class Settings(BaseSettings):
     camera_reconnect_seconds: float = Field(default=5.0, gt=0)
     frame_width: int = Field(default=640, gt=0)
     frame_height: int = Field(default=480, gt=0)
+    # Inference engine: auto picks the fastest that works here (OpenVINO on an Intel
+    # GPU/NPU when installed, then ONNX Runtime, then OpenCV). See app/cv/inference.py.
+    inference_engine: Literal["auto", "onnxruntime", "openvino", "opencv"] = "auto"
+    inference_device: Literal["auto", "cpu", "gpu", "npu", "cuda", "directml", "coreml"] = "auto"
+    # CPU threads for inference; 0 lets the engine decide.
+    inference_threads: int = Field(default=0, ge=0, le=256)
+    # GPU precision for OpenVINO: f32 matches the trained model exactly, f16 is faster.
+    inference_precision: Literal["auto", "f32", "f16"] = "auto"
+    # JPEG quality of the live stream (lower = less bandwidth per viewer).
+    stream_jpeg_quality: int = Field(default=80, ge=30, le=100)
     detection_confidence: float = Field(default=0.4, ge=0.0, le=1.0)
     detection_nms_iou: float = Field(default=0.4, ge=0.0, le=1.0)
     # Boxes are extended upwards by this share of their height before tracking and

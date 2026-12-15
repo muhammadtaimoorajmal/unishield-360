@@ -1,8 +1,10 @@
-"""YOLOv8 ONNX detector run through OpenCV DNN.
+"""YOLOv8 ONNX person detector.
 
-Pre-processing matches Ultralytics exactly (centred letterbox, grey 114 padding,
-RGB, values scaled to [0, 1]), so the model sees frames the way it saw its
-training images. Post-processing is vectorised with NumPy.
+The network itself runs on an inference engine chosen at start-up (ONNX Runtime,
+OpenVINO or OpenCV DNN; see :mod:`app.cv.inference`). Pre-processing matches
+Ultralytics exactly (centred letterbox, grey 114 padding, RGB, values scaled to
+[0, 1]), so the model sees frames the way it saw its training images.
+Post-processing is vectorised with NumPy.
 
 Only the classes that carry a policy role are scored (see :mod:`app.cv.taxonomy`):
 a box's class is the best-scoring *policy* class, and boxes whose best policy
@@ -20,6 +22,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from app.cv.inference import EngineError, InferenceEngine, create_engine
 from app.cv.model_info import ModelInfo, load_model_info
 from app.cv.taxonomy import DEFAULT_CLASS_NAMES, Taxonomy
 
@@ -91,6 +94,12 @@ class PersonDetector:
         confidence_threshold: float = 0.4,
         nms_iou_threshold: float = 0.4,
         max_detections: int = MAX_DETECTIONS,
+        *,
+        engine: str = "auto",
+        device: str = "auto",
+        threads: int = 0,
+        precision: str = "auto",
+        inference_engine: InferenceEngine | None = None,
     ) -> None:
         self.model_path = Path(model_path)
         self.confidence_threshold = confidence_threshold
@@ -99,8 +108,10 @@ class PersonDetector:
         self.info = ModelInfo(class_names=DEFAULT_CLASS_NAMES)
         self.taxonomy = Taxonomy(DEFAULT_CLASS_NAMES)
         self.input_size = DEFAULT_INPUT_SIZE
-        self.net: cv2.dnn.Net | None = None
+        self.engine: InferenceEngine | None = None
         self.timings = Timings()
+        #: Milliseconds the first (warm-up) inference took when the model was loaded.
+        self.warmup_ms = 0.0
         self._policy_columns = np.array([], dtype=np.intp)
         self._checked_output = False
 
@@ -125,16 +136,57 @@ class PersonDetector:
             )
 
         try:
-            self.net = cv2.dnn.readNetFromONNX(str(self.model_path))
-            self.net.setPreferableBackend(cv2.dnn.DNN_BACKEND_OPENCV)
-            self.net.setPreferableTarget(cv2.dnn.DNN_TARGET_CPU)
-            logger.info("Loaded detection model %s", self.model_path.name)
-        except cv2.error:
-            logger.exception("Failed to load ONNX model %s", self.model_path)
+            self.engine = inference_engine or create_engine(
+                self.model_path, engine, device=device, threads=threads, precision=precision
+            )
+        except EngineError:
+            logger.exception("Failed to load the detection model %s", self.model_path)
+            return
+        self._warm_up()
+        if self.engine is None:
+            return
+        logger.info(
+            "Loaded detection model %s on %s (warm-up %.0f ms)",
+            self.model_path.name,
+            self.engine.label,
+            self.warmup_ms,
+        )
 
     @property
     def loaded(self) -> bool:
-        return self.net is not None
+        return self.engine is not None
+
+    @property
+    def engine_label(self) -> str:
+        """Engine and device, e.g. ``onnxruntime · CPU``; empty when no model is loaded."""
+        return self.engine.label if self.engine is not None else ""
+
+    def _warm_up(self) -> None:
+        """Run one blank frame so the first camera frame is not slow, and check the output.
+
+        Engines allocate memory and compile kernels on their first run (GPUs most of
+        all). Checking the output shape here reports a model/metadata mismatch at
+        start-up rather than on the first frame.
+        """
+        assert self.engine is not None
+        blob = np.zeros((1, 3, self.input_size, self.input_size), np.float32)
+        started = time.perf_counter()
+        try:
+            output = self.engine.run(blob)
+        except Exception:
+            logger.exception("The detection model failed its first run; detection is disabled")
+            self.engine = None
+            return
+        self.warmup_ms = (time.perf_counter() - started) * 1000
+        if output.ndim != 3 or output.shape[0] != 1 or output.shape[1] < 5:
+            logger.error(
+                "Unexpected model output shape %s (expected (1, 4 + classes, boxes)); "
+                "detection is disabled",
+                output.shape,
+            )
+            self.engine = None
+            return
+        self._check_output(output.shape[1])
 
     def _check_output(self, num_columns: int) -> None:
         self._checked_output = True
@@ -150,7 +202,7 @@ class PersonDetector:
 
     def detect(self, frame: np.ndarray | None) -> list[Detection]:
         """Run detection on a BGR frame and return policy-class boxes in frame coordinates."""
-        if self.net is None or frame is None:
+        if self.engine is None or frame is None:
             return []
 
         started = time.perf_counter()
@@ -158,8 +210,7 @@ class PersonDetector:
         blob = cv2.dnn.blobFromImage(padded, 1 / 255.0, swapRB=True, crop=False)
         preprocessed = time.perf_counter()
 
-        self.net.setInput(blob)
-        output = self.net.forward()
+        output = self.engine.run(blob)
         inferred = time.perf_counter()
 
         # YOLOv8 output: (1, 4 + classes, anchors) -> rows of [cx, cy, w, h, scores...]
