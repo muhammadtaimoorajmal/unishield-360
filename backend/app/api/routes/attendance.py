@@ -7,7 +7,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from app.api.deps import STAFF, CurrentUser, ensure_self_or_staff, require_roles
+from app.api.deps import ADMINS, STAFF, CurrentUser, ensure_self_or_staff, require_roles
 from app.db import get_db
 from app.models import (
     AttendanceRecord,
@@ -41,7 +41,7 @@ router = APIRouter(prefix="/api/v1/attendance_module", tags=["Attendance"])
 legacy_router = APIRouter(prefix="/api/v1/attendance", tags=["Attendance"])
 
 # Course catalogue changes are administrative; day-to-day teaching work is staff work.
-AdminUser = Annotated[User, Depends(require_roles(Role.ADMIN))]
+AdminUser = Annotated[User, Depends(require_roles(*ADMINS))]
 StaffUser = Annotated[User, Depends(require_roles(*STAFF))]
 
 
@@ -93,7 +93,7 @@ def create_course(
     response_model=CourseRead,
     summary="Update a course and regenerate its timetable",
     description=(
-        "**Known limitation (audit A-02, fixed in Module 8):** all sessions and their "
+        "**Known limitation (audit A-02, fixed in Module 21):** all sessions and their "
         "attendance records are deleted and regenerated, so marked attendance is lost."
     ),
 )
@@ -278,7 +278,7 @@ def create_session(
     _get_or_404(db, Course, payload.course_id, "Course")
     if payload.instructor_id is not None:
         instructor: User = _get_or_404(db, User, payload.instructor_id, "Instructor")
-        if instructor.role not in (Role.FACULTY, Role.ADMIN):
+        if instructor.role not in STAFF:
             raise HTTPException(
                 status_code=422, detail="instructor_id must refer to a faculty or admin user"
             )
@@ -352,7 +352,7 @@ def session_attendance(
     summary="Mark one attendance record",
     description=(
         "The session is completed automatically once no record is left unmarked. "
-        "Server-side locking of completed sessions arrives in Module 10."
+        "Server-side locking of completed sessions arrives in Module 23."
     ),
 )
 def mark_attendance(

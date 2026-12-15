@@ -23,7 +23,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { PageHeader, ProgressBar, ProgressRing, StatCard } from "@/components/ui/display";
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/feedback";
-import { ROLE_LABELS, isMonitoring, isStaff } from "@/lib/access";
+import { ROLE_LABELS, isAdmin, isMonitoring, isStaff } from "@/lib/access";
 import type { CurrentUser } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { onEventsChanged } from "@/lib/events";
@@ -60,6 +60,7 @@ export function Dashboard() {
 }
 
 const DESCRIPTIONS: Record<CurrentUser["role"], string> = {
+  owner: "Everything across the platform: policy events, system health, accounts and the academic calendar.",
   admin: "Policy events, system health and the academic calendar at a glance.",
   security: "Policy events from the campus cameras and what still needs your review.",
   faculty: "Your courses and how your students stand against the attendance requirement.",
@@ -286,7 +287,7 @@ function AcademicOverview({ user }: { user: CurrentUser }) {
         />
       </div>
       <Card>
-        <CardHeader title="Courses" description={user.role === "admin" ? "Every course in the system" : "Courses you can manage"} />
+        <CardHeader title="Courses" description={isAdmin(user.role) ? "Every course in the system" : "Courses you can manage"} />
         <CardBody className="px-2 pb-2">
           {courses.error && !courses.data ? (
             <ErrorState message={courses.error} onRetry={courses.reload} className="mx-3 mb-3" />

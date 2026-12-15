@@ -18,7 +18,7 @@ export type EligibilityRow = {
 /**
  * Eligibility of every enrolled student in one course: one summary request per
  * student, sent in parallel. (A single course-level endpoint arrives with the
- * eligibility engine in Module 11.)
+ * eligibility engine in Module 24.)
  */
 export function useCourseEligibility(course: Course, students: User[] | undefined, version: number) {
   const [state, setState] = useState<{ key: string; rows: EligibilityRow[]; error: string | null } | null>(null);

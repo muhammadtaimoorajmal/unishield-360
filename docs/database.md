@@ -1,6 +1,6 @@
 # Database
 
-UniShield 360 stores its data in a relational database through SQLAlchemy 2. SQLite is the default for development. The schema and every migration are written to run on PostgreSQL too, but PostgreSQL is only verified in CI from Module 5 onwards; until then, treat it as untested.
+UniShield 360 stores its data in a relational database through SQLAlchemy 2. SQLite is the default for development; PostgreSQL 17 is used in production (the Compose stack) and every migration is tested on both in CI.
 
 The schema is versioned with **Alembic**. Every change to the models comes with a migration, and the application refuses to report itself ready while the database schema is out of date.
 
@@ -14,17 +14,24 @@ erDiagram
     users |o--o{ class_sessions : teaches
     class_sessions ||--o{ attendance_records : has
     users ||--o{ attendance_records : "attends"
+    users ||--o{ refresh_tokens : "signs in with"
+    users |o--o{ audit_events : "acts / is affected"
+    users |o--o{ violations : reviews
 
     users {
         int id PK
         string name "NOT NULL"
-        enum role "student | faculty | admin"
+        enum role "student | faculty | security | admin | owner"
         enum gender "male | female | NULL"
+        string email UK "needed to sign in"
+        string password_hash "Argon2id, NULL = cannot sign in"
+        bool is_active
+        datetime last_login_at "UTC"
         string student_roll_no UK
         string department
         string semester
         string section
-        string face_encoding "reserved (Modules 23-25)"
+        string face_encoding "reserved (Modules 18-20)"
         datetime created_at "UTC"
     }
     courses {
@@ -75,6 +82,29 @@ erDiagram
         float confidence_score "0..1 or NULL"
         enum status "pending | confirmed | dismissed"
         string details
+        int reviewed_by_id FK "SET NULL"
+        datetime reviewed_at "UTC"
+    }
+    refresh_tokens {
+        int id PK
+        int user_id FK "CASCADE"
+        string token_hash UK "SHA-256, never the token"
+        string family_id "one per sign-in"
+        datetime expires_at "UTC"
+        datetime revoked_at "UTC or NULL"
+        string user_agent
+        string ip_address
+    }
+    audit_events {
+        int id PK
+        datetime created_at "UTC, indexed"
+        enum action "signed_in | role_changed | ..."
+        int actor_id FK "SET NULL"
+        int target_id FK "SET NULL"
+        string actor_name "kept after deletion"
+        string target_name "kept after deletion"
+        json details "changed fields, never secrets"
+        string ip_address
     }
 ```
 
@@ -91,6 +121,7 @@ erDiagram
 | Hours are non-negative; a semester is 1–52 weeks; absences ≥ 0; confidence in [0, 1] | `CHECK` constraints |
 | No orphaned rows | Foreign keys with `ON DELETE CASCADE`. Deleting a course removes its enrollments, sessions and attendance; deleting a user removes their enrollments and attendance |
 | Deleting an instructor keeps their sessions | `class_sessions.instructor_id` uses `ON DELETE SET NULL` |
+| The access history outlives the accounts it mentions | `audit_events.actor_id` and `target_id` use `ON DELETE SET NULL`; the names are copied into the event |
 
 SQLite ignores foreign keys unless asked, so every connection enables `PRAGMA foreign_keys=ON`. File databases also use write-ahead logging (`journal_mode=WAL`) and a 5-second busy timeout, so the API and the video-pipeline thread can read and write at the same time.
 
@@ -108,6 +139,8 @@ All timestamps are stored as UTC (naive `TIMESTAMP` columns, one convention on e
 | --- | --- |
 | `0001` legacy baseline | The prototype schema, exactly as the prototype created it. Never edit this revision |
 | `0002` schema constraints | Cleans legacy data, then adds the constraints, indexes and foreign-key rules above. Renames `users.enrollment_date` to `created_at` |
+| `0003` authentication | Sign-in fields on `users`, the `security` role, the `refresh_tokens` table, reviewer and review time on `violations`; evidence paths become relative to the media folder |
+| `0004` owner and audit | The `owner` role and the `audit_events` table. Downgrading turns owners into administrators |
 
 ### Applying migrations
 

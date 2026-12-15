@@ -103,9 +103,15 @@ Settings are read from environment variables prefixed `UNISHIELD_`, or from `bac
 | POST | `/api/v1/auth/refresh` | Rotate the refresh cookie and get a new access token |
 | POST | `/api/v1/auth/logout` | Sign out (revokes the refresh token) |
 | GET | `/api/v1/auth/me` | The signed-in user |
+| PATCH | `/api/v1/auth/me` | Change your display name (not for students) |
 | POST | `/api/v1/auth/change-password` | Change your password; signs out every session |
-| GET, POST | `/api/v1/users` | List (`role`, `search`, `skip`, `limit`) / create users; admin only |
-| GET, PATCH | `/api/v1/users/{id}` | Read / update a user, including role, activation and password reset; admin only |
+| GET | `/api/v1/auth/sessions` | Your signed-in devices |
+| DELETE | `/api/v1/auth/sessions/{id}` | Sign out one of your other devices |
+| POST | `/api/v1/auth/sessions/revoke-others` | Sign out every device except this one |
+| GET | `/api/v1/auth/activity?limit=` | Recent audit events on your account |
+| GET, POST | `/api/v1/users` | List (`role`, `search`, `skip`, `limit`) / create users; owners and admins (admins cannot create owners or admins) |
+| GET, PATCH | `/api/v1/users/{id}` | Read / update a user, including role, activation and password reset; owners and admins (only owners change owner and admin accounts) |
+| GET | `/api/v1/audit` | Access log (`action`, `user_id`, `skip`, `limit`); owners and admins |
 | GET | `/api/v1/violations` | List violations, newest first (`status`, `type`, `skip`, `limit`) |
 | GET | `/api/v1/violations/summary?since=` | Counts by policy type and status since a time, plus everything still pending (dashboard) |
 | POST | `/api/v1/violations/{id}/review?status=` | Set status: `pending`, `confirmed` or `dismissed` |
@@ -113,15 +119,16 @@ Settings are read from environment variables prefixed `UNISHIELD_`, or from `bac
 | GET | `/api/v1/attendance/{student_id}` | A student's attendance records |
 | GET | `/api/v1/video_feed` | Live annotated MJPEG stream (503 if the pipeline is not running) |
 | GET | `/api/v1/media/{path}` | Evidence image (admin and security only) |
-| WS | `/ws/live-alerts` | Placeholder echo socket for admin and security; real alerts arrive in Module 21 |
+| WS | `/ws/live-alerts` | Placeholder echo socket for admin and security; real alerts arrive in Module 16 |
 
 Every endpoint except `/` and `/health/*` requires a signed-in user, and most require a specific role. See [Authentication](../docs/authentication.md) for the permission matrix, token design and production checklist.
 
 ### Signing in
 
 ```bash
-python -m app.db create-admin --email you@university.edu --name "Your Name"   # first administrator
-python -m app.db seed      # or: demo data with four demo accounts (password UniShield-Demo-2026)
+python -m app.db create-owner --email you@example.com --name "Your Name"      # platform owner
+python -m app.db create-admin --email it@university.edu --name "IT Office"     # an administrator
+python -m app.db seed      # or: demo data with five demo accounts (password UniShield-Demo-2026)
 ```
 
 The web app signs in with cookies. Scripts and API clients send the access token from the login response as `Authorization: Bearer <token>`; it is valid for 15 minutes.
@@ -177,6 +184,6 @@ Tests that need the real model weights use the `requires_model` marker and are s
 
 These are tracked in the [project audit](../docs/project-audit.md) and fixed in later modules:
 
-- The sign-in rate limiter is kept in memory per process; it becomes shared (Redis) in Module 21.
-- The detector's garment classes (`Civilian`, `Formal`, `Org Shirt`, `Uniform`) are detected but do not drive policy until the class taxonomy is settled in Module 14.
-- Editing a course regenerates its sessions and discards marked attendance (Module 8).
+- The sign-in rate limiter is kept in memory per process; it becomes shared (Redis) in Module 16.
+- The detector's garment classes (`Civilian`, `Formal`, `Org Shirt`, `Uniform`) are detected but do not drive policy until the class taxonomy is settled in Module 9.
+- Editing a course regenerates its sessions and discards marked attendance (Module 21).

@@ -53,15 +53,17 @@ Every rule is configurable per institution and can be switched off, and every ca
 
 | Module | Capability | Status |
 | --- | --- | --- |
-| 👥 **Gender-mixing monitoring** | Detects male/female pairs within the configured distance and duration, captures both people, sends the event to the security review queue | 🟡 Prototype: pixel-distance rule; metric (5 m) calibration, duration and walking-together detection in Module 19 |
+| 👥 **Gender-mixing monitoring** | Detects male/female pairs within the configured distance and duration, captures both people, sends the event to the security review queue | 🟡 Prototype: pixel-distance rule; metric (5 m) calibration, duration and walking-together detection in Module 13 |
 | 🎽 **Uniform compliance (men only)** | White shirt + grey/black trousers for male students; other combinations flagged with snapshot evidence | 🟡 Prototype: class decoding fixed in v0.2.0; garment classes pending the taxonomy review ([audit §4](docs/project-audit.md#4-computer-vision-pipeline)) |
 | 📋 **Attendance management** | Courses, automatic N-week timetable generation, theory/lab enrollment, per-session marking | 🟢 Working (manual marking) |
 | 🎓 **Exam eligibility** | Per-course and per-component attendance percentage with eligibility bands | 🟢 Working (correctness fixes planned) |
 | 🧑‍💼 **Security review** | Review queue with evidence viewer, status and policy filters; confirm, dismiss or reopen with undo; the reviewer and time are recorded | 🟢 Working (v0.6.0) |
-| 🙂 **Face-recognition attendance** | Automatic attendance from classroom cameras, with an instructor review queue for low-confidence matches | ⚪ Planned (Modules 23–25) |
-| 🔐 **Authentication & roles** | Sign-in with Argon2id passwords, rotating refresh tokens in HttpOnly cookies, CSRF and brute-force protection; Admin / Faculty / Security / Student permissions on every endpoint ([details](docs/authentication.md)) | 🟢 Working (v0.4.0) |
-| ⚡ **Real-time alerts** | WebSocket push of new events to the dashboard | ⚪ Planned (Module 21) |
-| 🖥 **Web app** | Role-aware dashboard, live monitoring, review queue, attendance workspace, student directory, user management; light and dark themes; works on phones ([frontend](frontend/README.md)) | 🟢 Working (v0.6.0) |
+| 🙂 **Face-recognition attendance** | Automatic attendance from classroom cameras, with an instructor review queue for low-confidence matches | ⚪ Planned (Modules 18–20) |
+| 🔐 **Authentication & roles** | Sign-in with Argon2id passwords, rotating refresh tokens in HttpOnly cookies, CSRF and brute-force protection; Owner / Admin / Faculty / Security / Student permissions on every endpoint ([details](docs/authentication.md)) | 🟢 Working (v0.4.0) |
+| 🗝 **Access governance** | A platform owner above administrators: only the owner grants or withdraws administrator access. Access log of every sign-in and account change; signed-in devices with remote sign-out; profile and recent activity for every user | 🟢 Working (v0.7.0) |
+| 🌐 **English & Urdu** | The complete interface in English and Urdu, with right-to-left layout for Urdu | ⚪ Planned (Module 8) |
+| ⚡ **Real-time alerts** | WebSocket push of new events to the dashboard | ⚪ Planned (Module 16) |
+| 🖥 **Web app** | Role-aware dashboard, live monitoring, review queue, attendance workspace, student directory, user management; light and dark themes; built for desktop browsers ([frontend](frontend/README.md)) | 🟢 Working (v0.6.0) |
 | 🐳 **Containerized deployment** | Signed multi-architecture images on GitHub Packages; one-command Compose stack with PostgreSQL and an HTTPS-capable proxy ([guide](docs/deployment.md)) | 🟢 Working (v0.5.0) |
 
 ## 📸 Screenshots
@@ -74,12 +76,13 @@ All screenshots use the synthetic demo data from `python -m app.db seed`; no rea
 | **Exam eligibility** | **Dark theme** |
 | ![Course eligibility table with eligible, at-risk and not-eligible bands](docs/images/eligibility.png) | ![The dashboard in the dark theme](docs/images/dashboard-dark.png) |
 
-<details>
-<summary>Sign-in page and the student view on a phone</summary>
+| **Access log (platform owner)** | **Account security** |
+| ![Access log showing sign-ins, accounts created, a role change and a deactivation, with who did it and from where](docs/images/access-log.png) | ![Account page with profile, password, signed-in devices and recent activity](docs/images/account.png) |
 
-| Sign in | Student, on a phone |
-| --- | --- |
-| ![Sign-in page](docs/images/login.png) | <img src="docs/images/student-mobile.png" alt="A student's attendance and eligibility on a phone" width="300"> |
+<details>
+<summary>Sign-in page</summary>
+
+![Sign-in page](docs/images/login.png)
 
 </details>
 
@@ -170,13 +173,12 @@ git clone https://github.com/muhammadtaimoorajmal/unishield-360.git
 cd unishield-360
 cp .env.example .env          # set UNISHIELD_SECRET_KEY and POSTGRES_PASSWORD
 docker compose up -d
-docker compose exec backend python -m app.db seed      # demo data, or: create-admin
+docker compose exec backend python -m app.db seed      # demo data, or: create-owner / create-admin
 ```
 
-Open **http://localhost:8080**. Production setup (HTTPS, IP cameras, backups) is described in the [deployment guide](docs/deployment.md).
+Open **<http://localhost:8080>**. Production setup (HTTPS, IP cameras, backups) is described in the [deployment guide](docs/deployment.md).
 
 ### Option B · From source (development, USB webcam)
-
 
 #### Prerequisites
 
@@ -203,15 +205,17 @@ python -m app.db seed                    # optional: synthetic demo data (no rea
 uvicorn app.main:app --reload            # http://localhost:8000  ·  docs at /docs
 ```
 
-Sign in with one of the demo accounts the seed prints (password `UniShield-Demo-2026`), or create a real administrator:
+Sign in with one of the demo accounts the seed prints (password `UniShield-Demo-2026`), or create real accounts. The platform owner controls who is an administrator; administrators manage everyone else:
 
 ```bash
-python -m app.db create-admin --email you@university.edu --name "Your Name"
+python -m app.db create-owner --email you@example.com --name "Your Name"          # platform owner
+python -m app.db create-admin --email it@university.edu --name "IT Office"        # administrator
 ```
 
 | Demo account | Role | Sees |
 | --- | --- | --- |
-| `admin@example.edu` | Administrator | Everything |
+| `owner@example.edu` | Platform owner | Everything, and grants or withdraws administrator access |
+| `admin@example.edu` | Administrator | Everything except owner and administrator accounts |
 | `faculty@example.edu` | Faculty | Attendance and eligibility |
 | `security@example.edu` | Security officer | Live cameras and policy events |
 | `student@example.edu` | Student | Own attendance |
@@ -242,7 +246,7 @@ UniShield uses a **custom YOLOv8n detector trained on a project-specific dataset
 | Reported validation | P 0.999 · R 0.9996 · mAP50 0.995 · mAP50-95 0.982 |
 
 > [!WARNING]
-> These validation numbers come from the training run and have **not yet been confirmed on an independent test set**. Near-perfect scores from the very first epoch point to possible overlap between training and validation data. Module 14 adds a proper held-out evaluation. See the [model card](ml/README.md).
+> These validation numbers come from the training run and have **not yet been confirmed on an independent test set**. Near-perfect scores from the very first epoch point to possible overlap between training and validation data. Module 9 adds a proper held-out evaluation. See the [model card](ml/README.md).
 
 ## 🗺 Roadmap
 
@@ -251,10 +255,10 @@ The rebuild is split into **6 phases and 30 modules**. Every module is a tagged 
 | Phase | Modules | Focus | Status |
 | --- | --- | --- | --- |
 | 1 · Foundation | 1 – 6 | Repository, backend architecture, database & migrations, auth, CI/CD & Docker, frontend redesign foundation | ✅ Complete |
-| 2 · Academic core | 7 – 12 | People, semesters & timetables, enrollment, attendance, eligibility, reports | ⏳ |
-| 3 · AI / ML | 13 – 17 | Reproducible training, class taxonomy & evaluation, ONNX Runtime inference, ByteTrack, camera workers | ⏳ |
-| 4 · Policies & real-time | 18 – 22 | Uniform & proximity engines, evidence pipeline, WebSocket alerts, monitoring & review UI | ⏳ |
-| 5 · Face attendance | 23 – 25 | Consent-based enrollment, recognition engine, automated attendance with review | ⏳ |
+| 2 · Platform | 7 – 8 | Platform owner & access governance, English and Urdu | 🔄 In progress (Module 7 ✅) |
+| 3 · Vision control room | 9 – 17 | Class taxonomy & evaluation, ONNX Runtime inference, ByteTrack, camera workers, gender-mixing and uniform engines, evidence, real-time alerts, live control room | ⏳ |
+| 4 · Face attendance | 18 – 20 | Consent-based enrollment, recognition engine, automated attendance with review | ⏳ |
+| 5 · Academic core | 21 – 25 | Semesters & timetables, people & enrollment, attendance marking, eligibility, reports & student portal | ⏳ |
 | 6 · Ship | 26 – 30 | Analytics, governance, end-to-end testing, hardening, v1.0.0 | ⏳ |
 
 The module-by-module plan is in [`docs/roadmap.md`](docs/roadmap.md), and the change history in [`CHANGELOG.md`](CHANGELOG.md).

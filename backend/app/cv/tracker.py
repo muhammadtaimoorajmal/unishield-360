@@ -1,7 +1,7 @@
 """Greedy nearest-centroid multi-object tracker.
 
 A deliberately simple tracker kept from the prototype. It is replaced by ByteTrack
-in Module 16.
+in Module 11.
 """
 
 from __future__ import annotations

@@ -40,7 +40,7 @@ def video_feed(request: Request, _: MonitoringUser) -> StreamingResponse:
 
 @router.websocket("/ws/live-alerts")
 async def live_alerts(websocket: WebSocket) -> None:
-    """Placeholder socket (echo). Real-time event push is implemented in Module 21.
+    """Placeholder socket (echo). Real-time event push is implemented in Module 16.
 
     Only admins and security officers may connect; others are closed with code 4401.
     """

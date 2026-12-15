@@ -19,9 +19,9 @@ from app.schemas.violation import media_url
 from tests.conftest import bearer
 
 ALL = frozenset(Role)
-ADMIN = frozenset({Role.ADMIN})
-STAFF = frozenset({Role.ADMIN, Role.FACULTY})
-MONITORING = frozenset({Role.ADMIN, Role.SECURITY})
+ADMIN = frozenset({Role.OWNER, Role.ADMIN})
+STAFF = frozenset({Role.OWNER, Role.ADMIN, Role.FACULTY})
+MONITORING = frozenset({Role.OWNER, Role.ADMIN, Role.SECURITY})
 
 ATT = "/api/v1/attendance_module"
 
@@ -29,6 +29,12 @@ ATT = "/api/v1/attendance_module"
 # the matrix only checks that authorisation lets them through (or stops them).
 MATRIX: list[tuple[str, str, dict | None, frozenset[Role]]] = [
     ("GET", "/api/v1/auth/me", None, ALL),
+    ("PATCH", "/api/v1/auth/me", {}, ALL),
+    ("GET", "/api/v1/auth/sessions", None, ALL),
+    ("POST", "/api/v1/auth/sessions/revoke-others", None, ALL),
+    ("DELETE", "/api/v1/auth/sessions/missing", None, ALL),
+    ("GET", "/api/v1/auth/activity", None, ALL),
+    ("GET", "/api/v1/audit", None, ADMIN),
     ("GET", "/api/v1/users", None, ADMIN),
     ("GET", "/api/v1/users/999", None, ADMIN),
     ("POST", "/api/v1/users", {}, ADMIN),

@@ -5,10 +5,10 @@ without real student data: an administrator, faculty members, students with
 ``DEMO-`` roll numbers, three courses with generated timetables, enrollments, and
 marked attendance for every session that has already taken place.
 
-Four demo accounts can sign in, all with the password :data:`DEMO_PASSWORD`:
-``admin@example.edu``, ``faculty@example.edu``, ``security@example.edu`` and
-``student@example.edu`` (roll number ``DEMO-001``). They are for demonstrations only;
-never seed a production database.
+Five demo accounts can sign in, all with the password :data:`DEMO_PASSWORD`:
+``owner@example.edu`` (platform owner), ``admin@example.edu``, ``faculty@example.edu``,
+``security@example.edu`` and ``student@example.edu`` (roll number ``DEMO-001``).
+They are for demonstrations only; never seed a production database.
 
 The output is deterministic for a given ``today`` and ``seed``.
 """
@@ -144,6 +144,7 @@ def seed_demo_data(
     used_names: set[str] = set()
 
     # --- People ------------------------------------------------------------
+    owner = User(name="Platform Owner", role=Role.OWNER, department="UniShield 360")
     admin = User(name="Campus Administrator", role=Role.ADMIN, department="Administration")
     faculty = []
     for gender in (Gender.FEMALE, Gender.MALE, Gender.FEMALE):
@@ -172,7 +173,7 @@ def seed_demo_data(
     security = User(
         name="Campus Security Officer", role=Role.SECURITY, department="Security & Discipline"
     )
-    db.add_all([admin, *faculty, security, *student_users])
+    db.add_all([owner, admin, *faculty, security, *student_users])
     db.flush()
 
     accounts: list[tuple[str, str]] = []
@@ -180,6 +181,7 @@ def seed_demo_data(
         # One hash for all demo accounts: hashing is deliberately slow.
         password_hash = hash_password(DEMO_PASSWORD)
         for user, local in (
+            (owner, "owner"),
             (admin, "admin"),
             (faculty[0], "faculty"),
             (security, "security"),
@@ -308,7 +310,7 @@ def seed_demo_data(
     db.commit()
 
     return SeedSummary(
-        users=2 + len(faculty) + len(student_users),
+        users=3 + len(faculty) + len(student_users),  # owner, admin, security
         courses=len(course_specs),
         enrollments=len(enrollments),
         sessions=len(all_sessions),

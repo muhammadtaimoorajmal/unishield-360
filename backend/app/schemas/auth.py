@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from app.schemas.user import UserRead
@@ -27,3 +29,25 @@ class TokenResponse(BaseModel):
 class ChangePasswordRequest(BaseModel):
     current_password: str = Field(min_length=1, max_length=128)
     new_password: str = Field(min_length=1, max_length=128)
+
+
+class SessionRead(BaseModel):
+    """A signed-in device."""
+
+    id: str = Field(description="Session identifier (used to sign the device out)")
+    signed_in_at: datetime
+    last_active_at: datetime
+    expires_at: datetime
+    user_agent: str | None = None
+    ip_address: str | None = None
+    current: bool = Field(description="True for the session making this request")
+
+
+class RevokedSessions(BaseModel):
+    revoked: int
+
+
+class ProfileUpdate(BaseModel):
+    """Fields people may change on their own account."""
+
+    name: str = Field(min_length=1, max_length=120)

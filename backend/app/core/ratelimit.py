@@ -3,7 +3,7 @@
 Counts *failures* only, per client address and per account, so a forgotten password
 cannot lock a user out of a working session and an attacker cannot spray one address.
 State lives in memory: it resets on restart and is per process. A shared store
-(Redis) replaces it when the API runs as several processes (Module 21).
+(Redis) replaces it when the API runs as several processes (Module 16).
 """
 
 from __future__ import annotations

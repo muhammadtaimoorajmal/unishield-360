@@ -392,7 +392,13 @@ def test_change_password(anon: TestClient, db: Session, officer: User) -> None:
 # --------------------------------------------------------------------------- demo data + CLI
 def test_seeded_demo_accounts_can_sign_in(anon: TestClient, db: Session) -> None:
     summary = seed_demo_data(db, students=5)
-    assert {role for role, _ in summary.accounts} == {"admin", "faculty", "security", "student"}
+    assert {role for role, _ in summary.accounts} == {
+        "owner",
+        "admin",
+        "faculty",
+        "security",
+        "student",
+    }
     for role, email in summary.accounts:
         response = login(anon, email, DEMO_PASSWORD)
         assert response.status_code == 200, (email, response.text)

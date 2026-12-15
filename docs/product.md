@@ -46,10 +46,21 @@ Attendance is the enterprise core of the product. Its quality bar is that of ent
 
 | Role | Typical user | Can |
 | --- | --- | --- |
-| Administrator | IT / registrar office | Everything, including users, institution settings and policies |
+| Platform owner | The product's developer and licensor, or the person a customer appoints | Everything an administrator can, plus granting and withdrawing administrator and owner access. Owner and administrator accounts can only be changed by an owner |
+| Administrator | IT / registrar office | Everything else, including users (faculty, security officers, students), institution settings and policies |
 | Security officer | Campus discipline or security staff | Watch live cameras, review and resolve policy events, view evidence |
 | Faculty | Instructors | Manage the sessions and attendance of their courses, review face-recognition matches |
-| Student | Students | View their own attendance, eligibility and profile |
+| Student | Students | View their own attendance, eligibility and profile, and nothing else |
+
+**Access control is audited.** Every sign-in, sign-out, password change, account creation, role change, deactivation and password reset is recorded with who did it, to whom, when and from which IP address. Owners and administrators see the full access log; every user sees the activity on their own account and can sign out any of their devices remotely.
+
+**Creating the first owner.** The owner account is created on the server with `python -m app.db create-owner --email <address> --name "<name>"` (inside Docker: `docker compose exec backend python -m app.db create-owner ...`). The same command promotes an existing account. The owner then grants administrator access to the people each customer institution appoints, and can withdraw it at any time.
+
+## Web application
+
+- **Desktop web first.** UniShield 360 is a browser application for desktop and laptop screens: control rooms, offices and staff workstations. Phone layouts stay usable, but native mobile apps are out of scope before v1.0.0.
+- **Two languages: English and Urdu.** English is the default for international customers; Urdu, with right-to-left layout, serves institutions in Pakistan. No other languages are planned. Each user chooses their language.
+- **Control room.** An administrator or security officer watches every connected camera from one screen, with detections drawn live and gender-mixing and uniform events raised as alerts. Development and demonstrations use a laptop webcam; IP cameras (RTSP) are added through configuration, without code changes.
 
 ## Live video performance
 
@@ -84,5 +95,5 @@ These points need a decision before the product is sold. The technical work is p
 | Component | License | Implication |
 | --- | --- | --- |
 | UniShield 360 source code | AGPL-3.0 (copyright: the author) | As the copyright holder, the author can sell the product under a separate commercial license (dual licensing). Third parties who use the public AGPL code must publish their changes |
-| Detector trained with Ultralytics YOLOv8 | AGPL-3.0 (Ultralytics) | Commercial, closed-source distribution requires an **Ultralytics Enterprise License**, or the detector can be retrained with a permissively licensed architecture (Apache-2.0). Decided in Module 13 |
-| Face detection and recognition models | Varies | Many popular face-recognition models are licensed for *non-commercial use only*. Modules 23–24 will use only models whose licenses allow commercial use |
+| Detector trained with Ultralytics YOLOv8 | AGPL-3.0 (Ultralytics) | Commercial, closed-source distribution requires an **Ultralytics Enterprise License**, or the detector can be retrained with a permissively licensed architecture (Apache-2.0). Decided in Module 9 |
+| Face detection and recognition models | Varies | Many popular face-recognition models are licensed for *non-commercial use only*. Modules 18–19 will use only models whose licenses allow commercial use |

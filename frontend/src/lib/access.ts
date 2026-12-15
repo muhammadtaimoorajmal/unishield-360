@@ -1,9 +1,10 @@
 import type { Role } from "@/lib/api";
 
-export const EVERYONE: readonly Role[] = ["admin", "faculty", "security", "student"];
-export const MONITORING: readonly Role[] = ["admin", "security"];
-export const STAFF: readonly Role[] = ["admin", "faculty"];
-export const ADMIN: readonly Role[] = ["admin"];
+export const EVERYONE: readonly Role[] = ["owner", "admin", "faculty", "security", "student"];
+/** Administrator-level access. Owners can do everything administrators can. */
+export const ADMIN: readonly Role[] = ["owner", "admin"];
+export const MONITORING: readonly Role[] = [...ADMIN, "security"];
+export const STAFF: readonly Role[] = [...ADMIN, "faculty"];
 
 /**
  * Roles allowed on each page (by path prefix). The API enforces the same rules; this
@@ -18,6 +19,7 @@ export const ROUTE_ROLES: Record<string, readonly Role[]> = {
 };
 
 export const ROLE_LABELS: Record<Role, string> = {
+  owner: "Platform owner",
   admin: "Administrator",
   faculty: "Faculty",
   security: "Security Officer",
@@ -42,6 +44,26 @@ export function isMonitoring(role: Role): boolean {
 
 export function isStaff(role: Role): boolean {
   return STAFF.includes(role);
+}
+
+export function isAdmin(role: Role): boolean {
+  return ADMIN.includes(role);
+}
+
+/**
+ * Whether `actor` may edit an account with `target` role. Mirrors the API: owners manage
+ * everyone; administrators manage faculty, security officers and students.
+ */
+export function canManageRole(actor: Role, target: Role): boolean {
+  if (actor === "owner") return true;
+  return actor === "admin" && !ADMIN.includes(target);
+}
+
+/** Roles `actor` may give to an account, most privileged last. */
+export function assignableRoles(actor: Role): Role[] {
+  return (["student", "faculty", "security", "admin", "owner"] as Role[]).filter((role) =>
+    canManageRole(actor, role),
+  );
 }
 
 /** A same-site path to return to after signing in; anything else falls back to "/". */

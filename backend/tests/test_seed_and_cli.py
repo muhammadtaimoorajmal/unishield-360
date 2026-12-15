@@ -29,9 +29,15 @@ def test_seed_creates_a_half_finished_semester(engine: Engine) -> None:
     with build_session_factory(engine)() as db:
         summary = seed_demo_data(db, today=TODAY, students=20)
 
-        assert summary.users == 25  # admin + 3 faculty + security + 20 students
+        assert summary.users == 26  # owner + admin + 3 faculty + security + 20 students
         roles = Counter(db.scalars(select(User.role)))
-        assert roles == {Role.STUDENT: 20, Role.FACULTY: 3, Role.SECURITY: 1, Role.ADMIN: 1}
+        assert roles == {
+            Role.STUDENT: 20,
+            Role.FACULTY: 3,
+            Role.SECURITY: 1,
+            Role.ADMIN: 1,
+            Role.OWNER: 1,
+        }
         assert all(
             roll.startswith("DEMO-")
             for roll in db.scalars(select(User.student_roll_no).where(User.role == Role.STUDENT))
@@ -115,12 +121,12 @@ def test_cli_status_upgrade_and_seed(tmp_path: Path, capsys: pytest.CaptureFixtu
     assert "up to date" in capsys.readouterr().out
 
     assert main(["--database-url", url, "seed", "--students", "5"]) == 0
-    assert "seeded   : 10 users" in capsys.readouterr().out
+    assert "seeded   : 11 users" in capsys.readouterr().out
 
     assert main(["--database-url", url, "seed"]) == 1
     assert "--reset" in capsys.readouterr().err
 
     assert main(["--database-url", url, "seed", "--reset", "--students", "3"]) == 0
     output = capsys.readouterr().out
-    assert "backup" in output and "seeded   : 8 users" in output
+    assert "backup" in output and "seeded   : 9 users" in output
     assert len(list(tmp_path.glob("cli.db.bak-*"))) == 1

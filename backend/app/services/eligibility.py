@@ -1,6 +1,6 @@
 """Attendance percentage and exam-eligibility calculation.
 
-Behaviour is preserved from the prototype. Known defects, fixed in Modules 10–11:
+Behaviour is preserved from the prototype. Known defects, fixed in Modules 23–24:
 
 * records still ``unmarked`` inside a completed session count as attended;
 * only the status ``absent`` adds an absence, so ``leave`` and unknown statuses count

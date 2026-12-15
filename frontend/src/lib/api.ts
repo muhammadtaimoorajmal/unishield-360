@@ -15,7 +15,7 @@ const CSRF_HEADER = "X-CSRF-Token";
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const AUTH_PATHS = ["/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout"];
 
-export type Role = "admin" | "faculty" | "security" | "student";
+export type Role = "owner" | "admin" | "faculty" | "security" | "student";
 
 export type CurrentUser = {
   id: number;

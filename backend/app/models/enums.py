@@ -16,6 +16,15 @@ class Role(StrEnum):
     #: Campus security / discipline staff: live cameras and policy events.
     SECURITY = "security"
     ADMIN = "admin"
+    #: The platform owner (the vendor or the institution's licence holder). Has every
+    #: administrator permission and is the only role that can grant or revoke
+    #: administrator and owner access.
+    OWNER = "owner"
+
+    @property
+    def is_privileged(self) -> bool:
+        """Administrator-level access (administrators and owners)."""
+        return self in (Role.ADMIN, Role.OWNER)
 
 
 class Gender(StrEnum):

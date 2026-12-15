@@ -117,3 +117,39 @@ export type Readiness = {
   version: string;
   components: Record<string, ComponentHealth>;
 };
+
+export type AuditAction =
+  | "signed_in"
+  | "signed_out"
+  | "password_changed"
+  | "session_revoked"
+  | "profile_updated"
+  | "user_created"
+  | "user_updated"
+  | "role_changed"
+  | "user_deactivated"
+  | "user_reactivated"
+  | "password_reset";
+
+export type AuditEvent = {
+  id: number;
+  created_at: string;
+  action: AuditAction;
+  actor_id: number | null;
+  actor_name: string | null;
+  target_id: number | null;
+  target_name: string | null;
+  /** Changed fields as `{field: [old, new]}`, or other context such as `source`. */
+  details: Record<string, unknown> | null;
+  ip_address: string | null;
+};
+
+export type SignedInSession = {
+  id: string;
+  signed_in_at: string;
+  last_active_at: string;
+  expires_at: string;
+  user_agent: string | null;
+  ip_address: string | null;
+  current: boolean;
+};

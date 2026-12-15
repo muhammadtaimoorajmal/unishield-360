@@ -5,10 +5,10 @@ from __future__ import annotations
 import logging
 import secrets
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import ACCESS_COOKIE, CSRF_COOKIE, REFRESH_COOKIE, CurrentUser
+from app.api.deps import ACCESS_COOKIE, CSRF_COOKIE, REFRESH_COOKIE, CurrentUser, client_ip
 from app.core.config import Settings
 from app.core.errors import error_response
 from app.core.ratelimit import FailureLimiter
@@ -21,7 +21,18 @@ from app.core.security import (
 )
 from app.db import get_db
 from app.db.base import utcnow
-from app.schemas import ChangePasswordRequest, LoginRequest, TokenResponse, UserRead
+from app.models import AuditAction, AuditEvent, Role
+from app.schemas import (
+    AuditEventRead,
+    ChangePasswordRequest,
+    LoginRequest,
+    ProfileUpdate,
+    RevokedSessions,
+    SessionRead,
+    TokenResponse,
+    UserRead,
+)
+from app.services import audit
 from app.services import auth as auth_service
 
 logger = logging.getLogger("unishield.auth")
@@ -34,10 +45,6 @@ REFRESH_COOKIE_PATH = "/api/v1/auth"
 def _single_line(value: str | None) -> str:
     """Strip line breaks so a client-supplied value cannot forge extra log lines."""
     return (value or "-").replace("\r", "").replace("\n", "")
-
-
-def _client_ip(request: Request) -> str | None:
-    return request.client.host if request.client else None
 
 
 def _set_session_cookies(
@@ -96,7 +103,7 @@ def login(
     db: Session = Depends(get_db),
 ) -> TokenResponse:
     limiter: FailureLimiter = request.app.state.login_limiter
-    ip = _client_ip(request) or "unknown"
+    ip = client_ip(request) or "unknown"
     keys = (f"ip:{ip}", f"account:{payload.email}")
     retry_after = limiter.retry_after(*keys)
     if retry_after:
@@ -123,6 +130,7 @@ def login(
         user_agent=request.headers.get("User-Agent"),
         ip_address=ip,
     )
+    audit.record(db, AuditAction.SIGNED_IN, actor=user, target=user, ip_address=ip)
     db.commit()
     logger.info("User %s signed in from %s", user.id, ip)
     _set_session_cookies(response, request.app.state.settings, issued)
@@ -147,7 +155,7 @@ def refresh(
             tokens,
             token,
             user_agent=request.headers.get("User-Agent"),
-            ip_address=_client_ip(request),
+            ip_address=client_ip(request),
         )
     except AuthError as exc:
         # Returned (not raised) so the cookie-clearing headers reach the client.
@@ -163,7 +171,12 @@ def refresh(
 def logout(request: Request, response: Response, db: Session = Depends(get_db)) -> Response:
     token = request.cookies.get(REFRESH_COOKIE)
     if token:
+        user = auth_service.session_user(db, token)
         auth_service.end_session(db, token)
+        if user is not None:
+            audit.record(
+                db, AuditAction.SIGNED_OUT, actor=user, target=user, ip_address=client_ip(request)
+            )
         db.commit()
     response.status_code = status.HTTP_204_NO_CONTENT
     _clear_session_cookies(response)
@@ -183,6 +196,7 @@ def me(user: CurrentUser) -> UserRead:
 def change_password(
     payload: ChangePasswordRequest,
     user: CurrentUser,
+    request: Request,
     response: Response,
     db: Session = Depends(get_db),
 ) -> Response:
@@ -198,8 +212,123 @@ def change_password(
         )
     user.password_hash = hash_password(payload.new_password)
     auth_service.revoke_all(db, user.id)
+    audit.record(
+        db, AuditAction.PASSWORD_CHANGED, actor=user, target=user, ip_address=client_ip(request)
+    )
     db.commit()
     logger.info("User %s changed their password", user.id)
     response.status_code = status.HTTP_204_NO_CONTENT
     _clear_session_cookies(response)
     return response
+
+
+# --------------------------------------------------------------------------- own account
+@router.patch("/me", response_model=UserRead, summary="Update your own profile")
+def update_profile(
+    payload: ProfileUpdate, user: CurrentUser, request: Request, db: Session = Depends(get_db)
+) -> UserRead:
+    if user.role is Role.STUDENT:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Student profiles are managed by the institution",
+        )
+    changed = audit.changes({"name": user.name}, payload.model_dump())
+    if changed:
+        user.name = payload.name
+        audit.record(
+            db,
+            AuditAction.PROFILE_UPDATED,
+            actor=user,
+            target=user,
+            details=changed,
+            ip_address=client_ip(request),
+        )
+        db.commit()
+        db.refresh(user)
+    return UserRead.model_validate(user)
+
+
+@router.get("/sessions", response_model=list[SessionRead], summary="Your signed-in devices")
+def list_sessions(
+    user: CurrentUser, request: Request, db: Session = Depends(get_db)
+) -> list[SessionRead]:
+    current = auth_service.family_of(db, request.cookies.get(REFRESH_COOKIE))
+    return [
+        SessionRead(
+            id=session.family_id,
+            signed_in_at=session.signed_in_at,
+            last_active_at=session.last_active_at,
+            expires_at=session.expires_at,
+            user_agent=session.user_agent,
+            ip_address=session.ip_address,
+            current=session.family_id == current,
+        )
+        for session in auth_service.active_sessions(db, user.id)
+    ]
+
+
+@router.delete(
+    "/sessions/{session_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Sign out one of your devices",
+)
+def revoke_session(
+    session_id: str, user: CurrentUser, request: Request, db: Session = Depends(get_db)
+) -> Response:
+    if session_id == auth_service.family_of(db, request.cookies.get(REFRESH_COOKIE)):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This is the session you are using; sign out instead",
+        )
+    if not auth_service.revoke_user_family(db, user.id, session_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+    audit.record(
+        db,
+        AuditAction.SESSION_REVOKED,
+        actor=user,
+        target=user,
+        details={"sessions": 1},
+        ip_address=client_ip(request),
+    )
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/sessions/revoke-others",
+    response_model=RevokedSessions,
+    summary="Sign out every device except this one",
+)
+def revoke_other_sessions(
+    user: CurrentUser, request: Request, db: Session = Depends(get_db)
+) -> RevokedSessions:
+    current = auth_service.family_of(db, request.cookies.get(REFRESH_COOKIE))
+    revoked = auth_service.revoke_other_families(db, user.id, current)
+    if revoked:
+        audit.record(
+            db,
+            AuditAction.SESSION_REVOKED,
+            actor=user,
+            target=user,
+            details={"sessions": revoked},
+            ip_address=client_ip(request),
+        )
+    db.commit()
+    return RevokedSessions(revoked=revoked)
+
+
+@router.get(
+    "/activity",
+    response_model=list[AuditEventRead],
+    summary="Recent sign-ins and changes to your account",
+)
+def my_activity(
+    user: CurrentUser, limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)
+) -> list[AuditEvent]:
+    return (
+        db.query(AuditEvent)
+        .filter(AuditEvent.target_id == user.id)
+        .order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc())
+        .limit(limit)
+        .all()
+    )

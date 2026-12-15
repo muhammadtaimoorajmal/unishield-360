@@ -25,7 +25,7 @@ body:
     attributes:
       label: Related roadmap module
       description: See docs/roadmap.md
-      placeholder: "Module 19 — Proximity policy engine"
+      placeholder: "Module 13 — Proximity policy engine"
   - type: checkboxes
     id: privacy
     attributes:

@@ -1,6 +1,6 @@
 "use client";
 
-import { KeyRound, Pencil, Plus, Search, ShieldCheck, Users } from "lucide-react";
+import { History, KeyRound, Lock, Pencil, Plus, Search, ShieldCheck, Users } from "lucide-react";
 import { type FormEvent, useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -13,31 +13,49 @@ import { Avatar, PageHeader } from "@/components/ui/display";
 import { Callout, EmptyState, ErrorState, Skeleton } from "@/components/ui/feedback";
 import { Field, Input, Select } from "@/components/ui/form";
 import { Segmented } from "@/components/ui/segmented";
-import { ROLE_LABELS } from "@/lib/access";
+import { ADMIN, ROLE_LABELS, assignableRoles, canManageRole } from "@/lib/access";
 import { type Role, apiJson, errorMessage } from "@/lib/api";
 import { timeAgo } from "@/lib/format";
 import type { Gender, User } from "@/lib/types";
 import { useApiQuery } from "@/lib/use-api";
 
-type RoleFilter = Role | "all";
+import { AccessLog } from "./AccessLog";
+
+type RoleFilter = Exclude<Role, "owner" | "admin"> | "admins" | "all";
+type View = "accounts" | "log";
 
 const NO_USERS: User[] = [];
 
-const ROLE_TONE: Record<Role, BadgeTone> = { admin: "primary", faculty: "info", security: "warning", student: "neutral" };
+const ROLE_TONE: Record<Role, BadgeTone> = {
+  owner: "primary",
+  admin: "info",
+  faculty: "success",
+  security: "warning",
+  student: "neutral",
+};
+
+const LOCKED_HINT = "Only the platform owner can change administrator and owner accounts.";
+
+function matchesRole(user: User, filter: RoleFilter): boolean {
+  if (filter === "all") return true;
+  return filter === "admins" ? ADMIN.includes(user.role) : user.role === filter;
+}
 
 export function UserManagement() {
   const me = useCurrentUser();
   const users = useApiQuery<User[]>("/api/v1/users?limit=500");
+  const [view, setView] = useState<View>("accounts");
   const [role, setRole] = useState<RoleFilter>("all");
   const [search, setSearch] = useState("");
   const [editor, setEditor] = useState<{ open: boolean; user: User | null }>({ open: false, user: null });
 
   const all = users.data ?? NO_USERS;
-  const count = (value: Role) => all.filter((u) => u.role === value).length;
+  const count = (filter: RoleFilter) => all.filter((u) => matchesRole(u, filter)).length;
+  const canEdit = (u: User) => u.id === me.id || canManageRole(me.role, u.role);
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase();
     return all
-      .filter((u) => role === "all" || u.role === role)
+      .filter((u) => matchesRole(u, role))
       .filter((u) => !term || [u.name, u.email ?? "", u.student_roll_no ?? ""].some((v) => v.toLowerCase().includes(term)));
   }, [all, role, search]);
 
@@ -53,115 +71,149 @@ export function UserManagement() {
     <>
       <PageHeader
         title="Users & access"
-        description="Accounts and roles. Administrators manage everything, faculty run attendance, security officers review camera events, and students see their own attendance."
+        description={
+          me.role === "owner"
+            ? "Every account on the platform. As the platform owner you can grant and withdraw administrator access; administrators manage faculty, security officers and students."
+            : "Accounts and roles. Faculty run attendance, security officers review camera events, and students see only their own attendance."
+        }
         actions={
-          <Button onClick={() => setEditor({ open: true, user: null })}>
-            <Plus />
-            New user
-          </Button>
+          view === "accounts" && (
+            <Button onClick={() => setEditor({ open: true, user: null })}>
+              <Plus />
+              New user
+            </Button>
+          )
         }
       />
 
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <Segmented
-          label="Role"
-          value={role}
-          onChange={setRole}
-          options={[
-            { value: "all", label: "Everyone", count: all.length },
-            { value: "admin", label: "Admins", count: count("admin") },
-            { value: "faculty", label: "Faculty", count: count("faculty") },
-            { value: "security", label: "Security", count: count("security") },
-            { value: "student", label: "Students", count: count("student") },
-          ]}
-        />
-        <div className="relative w-full sm:w-72">
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-          <Input
-            type="search"
-            aria-label="Search users"
-            placeholder="Search name, email or roll no."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="pl-9"
-          />
-        </div>
-      </div>
+      <Segmented
+        label="View"
+        className="mb-5"
+        value={view}
+        onChange={setView}
+        options={[
+          { value: "accounts", label: "Accounts", icon: <Users /> },
+          { value: "log", label: "Access log", icon: <History /> },
+        ]}
+      />
 
-      <Card className="overflow-hidden">
-        {users.error && !users.data ? (
-          <ErrorState message={users.error} onRetry={users.reload} className="m-5" />
-        ) : users.loading ? (
-          <div className="space-y-2 p-5">
-            {Array.from({ length: 8 }, (_, i) => (
-              <Skeleton key={i} className="h-11" />
-            ))}
+      {view === "log" ? (
+        <AccessLog users={all} />
+      ) : (
+        <>
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <Segmented
+              label="Role"
+              value={role}
+              onChange={setRole}
+              options={[
+                { value: "all", label: "Everyone", count: all.length },
+                { value: "admins", label: "Administrators", count: count("admins") },
+                { value: "faculty", label: "Faculty", count: count("faculty") },
+                { value: "security", label: "Security", count: count("security") },
+                { value: "student", label: "Students", count: count("student") },
+              ]}
+            />
+            <div className="relative w-full sm:w-72">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <Input
+                type="search"
+                aria-label="Search users"
+                placeholder="Search name, email or roll no."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="pl-9"
+              />
+            </div>
           </div>
-        ) : visible.length === 0 ? (
-          <EmptyState className="m-5" icon={<Users />} title="No matching users" description="Try another role or search." />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-sm">
-              <thead>
-                <tr className="border-b border-border bg-surface-muted/60 text-left text-xs text-muted-foreground">
-                  <th scope="col" className="px-5 py-2.5 font-medium">User</th>
-                  <th scope="col" className="px-3 py-2.5 font-medium">Role</th>
-                  <th scope="col" className="px-3 py-2.5 font-medium">Sign-in</th>
-                  <th scope="col" className="px-3 py-2.5 font-medium">Last active</th>
-                  <th scope="col" className="px-5 py-2.5 text-right font-medium">
-                    <span className="sr-only">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {visible.map((user) => (
-                  <tr key={user.id} className="hover:bg-surface-muted/50">
-                    <td className="px-5 py-2.5">
-                      <div className="flex items-center gap-3">
-                        <Avatar name={user.name} className="size-8" />
-                        <div className="min-w-0">
-                          <p className="truncate font-medium">
-                            {user.name}
-                            {user.id === me.id && <span className="ml-1.5 text-xs font-normal text-muted-foreground">(you)</span>}
-                          </p>
-                          <p className="truncate text-xs text-muted-foreground">
-                            {user.email ?? (user.student_roll_no ? <span className="font-mono">{user.student_roll_no}</span> : "No email")}
-                          </p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <Badge tone={ROLE_TONE[user.role]}>{ROLE_LABELS[user.role]}</Badge>
-                    </td>
-                    <td className="px-3 py-2.5">
-                      {!user.is_active ? (
-                        <Badge tone="danger" dot>Deactivated</Badge>
-                      ) : user.can_sign_in ? (
-                        <Badge tone="success" dot>Enabled</Badge>
-                      ) : (
-                        <Badge>No password</Badge>
-                      )}
-                    </td>
-                    <td className="px-3 py-2.5 text-muted-foreground">
-                      {user.last_login_at ? (
-                        <time dateTime={user.last_login_at}>{timeAgo(user.last_login_at)}</time>
-                      ) : (
-                        "Never"
-                      )}
-                    </td>
-                    <td className="px-5 py-2.5 text-right">
-                      <Button variant="ghost" size="sm" onClick={() => setEditor({ open: true, user })}>
-                        <Pencil />
-                        Edit
-                      </Button>
-                    </td>
-                  </tr>
+
+          <Card className="overflow-hidden">
+            {users.error && !users.data ? (
+              <ErrorState message={users.error} onRetry={users.reload} className="m-5" />
+            ) : users.loading ? (
+              <div className="space-y-2 p-5">
+                {Array.from({ length: 8 }, (_, i) => (
+                  <Skeleton key={i} className="h-11" />
                 ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
+              </div>
+            ) : visible.length === 0 ? (
+              <EmptyState className="m-5" icon={<Users />} title="No matching users" description="Try another role or search." />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[760px] text-sm">
+                  <thead>
+                    <tr className="border-b border-border bg-surface-muted/60 text-left text-xs text-muted-foreground">
+                      <th scope="col" className="px-5 py-2.5 font-medium">User</th>
+                      <th scope="col" className="px-3 py-2.5 font-medium">Role</th>
+                      <th scope="col" className="px-3 py-2.5 font-medium">Sign-in</th>
+                      <th scope="col" className="px-3 py-2.5 font-medium">Last active</th>
+                      <th scope="col" className="px-5 py-2.5 text-right font-medium">
+                        <span className="sr-only">Actions</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {visible.map((user) => (
+                      <tr key={user.id} className="hover:bg-surface-muted/50">
+                        <td className="px-5 py-2.5">
+                          <div className="flex items-center gap-3">
+                            <Avatar name={user.name} className="size-8" />
+                            <div className="min-w-0">
+                              <p className="truncate font-medium">
+                                {user.name}
+                                {user.id === me.id && <span className="ml-1.5 text-xs font-normal text-muted-foreground">(you)</span>}
+                              </p>
+                              <p className="truncate text-xs text-muted-foreground">
+                                {user.email ?? (user.student_roll_no ? <span className="font-mono">{user.student_roll_no}</span> : "No email")}
+                              </p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <Badge tone={ROLE_TONE[user.role]}>{ROLE_LABELS[user.role]}</Badge>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          {!user.is_active ? (
+                            <Badge tone="danger" dot>Deactivated</Badge>
+                          ) : user.can_sign_in ? (
+                            <Badge tone="success" dot>Enabled</Badge>
+                          ) : (
+                            <Badge>No password</Badge>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5 text-muted-foreground">
+                          {user.last_login_at ? (
+                            <time dateTime={user.last_login_at}>{timeAgo(user.last_login_at)}</time>
+                          ) : (
+                            "Never"
+                          )}
+                        </td>
+                        <td className="px-5 py-2.5 text-right">
+                          {canEdit(user) ? (
+                            <Button variant="ghost" size="sm" onClick={() => setEditor({ open: true, user })}>
+                              <Pencil />
+                              Edit
+                            </Button>
+                          ) : (
+                            <span
+                              className="inline-flex items-center gap-1.5 px-2 text-xs text-muted-foreground"
+                              title={LOCKED_HINT}
+                            >
+                              <Lock className="size-3.5" aria-hidden="true" />
+                              <span className="sr-only">{LOCKED_HINT}</span>
+                              Owner only
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+        </>
+      )}
 
       <Dialog
         open={editor.open}
@@ -178,6 +230,7 @@ export function UserManagement() {
             key={editor.user?.id ?? "new"}
             user={editor.user}
             isSelf={editor.user?.id === me.id}
+            roles={assignableRoles(me.role)}
             onCancel={() => setEditor({ open: false, user: null })}
             onSaved={onSaved}
           />
@@ -203,11 +256,14 @@ type FormState = {
 function UserForm({
   user,
   isSelf,
+  roles,
   onCancel,
   onSaved,
 }: {
   user: User | null;
   isSelf: boolean;
+  /** Roles the signed-in user may give. */
+  roles: Role[];
   onCancel: () => void;
   onSaved: (user: User) => void;
 }) {
@@ -235,13 +291,14 @@ function UserForm({
     const body: Record<string, unknown> = {
       name: form.name.trim(),
       email: blankToNull(form.email),
-      role: form.role,
       gender: form.gender || null,
       student_roll_no: form.role === "student" ? blankToNull(form.student_roll_no) : null,
       department: blankToNull(form.department),
       semester: blankToNull(form.semester),
       section: blankToNull(form.section),
     };
+    // Only send the role when it changes: the server refuses role changes on yourself.
+    if (!user || form.role !== user.role) body.role = form.role;
     if (form.password) body.password = form.password;
     if (user) body.is_active = form.is_active;
     try {
@@ -267,9 +324,20 @@ function UserForm({
         <Field label="Email" aside="Needed to sign in">
           <Input type="email" autoComplete="off" value={form.email} onChange={(e) => set("email", e.target.value)} />
         </Field>
-        <Field label="Role" hint={isSelf ? "You cannot change your own role." : undefined}>
+        <Field
+          label="Role"
+          hint={
+            isSelf
+              ? "You cannot change your own role."
+              : form.role === "owner"
+                ? "Platform owners have full control, including over administrators."
+                : form.role === "admin"
+                  ? "Administrators manage everything except owner and administrator accounts."
+                  : undefined
+          }
+        >
           <Select value={form.role} onChange={(e) => set("role", e.target.value as Role)} disabled={isSelf}>
-            {(Object.keys(ROLE_LABELS) as Role[]).map((value) => (
+            {(roles.includes(form.role) ? roles : [form.role, ...roles]).map((value) => (
               <option key={value} value={value}>
                 {ROLE_LABELS[value]}
               </option>

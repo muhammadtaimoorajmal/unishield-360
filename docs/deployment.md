@@ -38,16 +38,16 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"   # UNISHIELD_SECRE
 python -c "import secrets; print(secrets.token_urlsafe(24))"   # POSTGRES_PASSWORD
 ```
 
-Then start the stack and create the first administrator:
+Then start the stack and create the platform owner, who grants administrator access to the institution's staff from the web app:
 
 ```bash
 docker compose up -d
-docker compose exec backend python -m app.db create-admin --email you@university.edu --name "Your Name"
+docker compose exec backend python -m app.db create-owner --email you@example.com --name "Your Name"
 ```
 
 Open **<http://localhost:8080>** and sign in. The database schema is created on the first start.
 
-For a demonstration with fictional data, run `docker compose exec backend python -m app.db seed` instead of `create-admin`. It creates the demo accounts listed in [authentication.md](authentication.md#demo-accounts). Never seed a production installation.
+For a demonstration with fictional data, run `docker compose exec backend python -m app.db seed` instead of `create-owner`. It creates the demo accounts listed in [authentication.md](authentication.md#demo-accounts). Never seed a production installation.
 
 To build the images from source instead of pulling them, run `docker compose up -d --build`.
 
@@ -96,7 +96,7 @@ UNISHIELD_CAMERA_SOURCE=rtsp://user:password@192.168.1.50:554/stream1
 
 On Linux hosts a USB camera can be passed through by adding `devices: ["/dev/video0:/dev/video0"]` to the backend service and setting `UNISHIELD_CAMERA_SOURCE=0`.
 
-For a development machine with a webcam, run the backend natively (see the [README](../README.md#-quick-start)). Several cameras per installation and dedicated video workers arrive in Module 17.
+For a development machine with a webcam, run the backend natively (see the [README](../README.md#-quick-start)). Several cameras per installation and dedicated video workers arrive in Module 12.
 
 ## Configuration reference
 

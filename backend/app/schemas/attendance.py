@@ -44,7 +44,7 @@ class AutoEnrollRequest(BaseModel):
 # --- Class session -----------------------------------------------------------
 class ClassSessionBase(BaseModel):
     course_id: int
-    # A faculty or admin user; optional until faculty are linked to courses (Module 8).
+    # A faculty or admin user; optional until faculty are linked to courses (Module 21).
     instructor_id: int | None = None
     session_type: SessionType
     status: SessionStatus = SessionStatus.PENDING

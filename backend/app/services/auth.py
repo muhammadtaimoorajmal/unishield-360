@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.security import (
@@ -133,3 +134,103 @@ def end_session(db: Session, refresh_token: str) -> None:
     )
     if stored is not None:
         revoke_family(db, stored.family_id)
+
+
+# --------------------------------------------------------------------------- active sessions
+@dataclass(frozen=True)
+class ActiveSession:
+    """One signed-in device: a refresh-token family that still has a usable token."""
+
+    family_id: str
+    signed_in_at: datetime
+    last_active_at: datetime
+    expires_at: datetime
+    user_agent: str | None
+    ip_address: str | None
+
+
+def active_sessions(db: Session, user_id: int) -> list[ActiveSession]:
+    """The user's signed-in devices, most recently active first.
+
+    Each family has at most one live token (rotation revokes the previous one), so the
+    live token carries the latest activity; the family's first token marks the sign-in.
+    """
+    now = utcnow()
+    live = db.scalars(
+        select(RefreshToken).where(
+            RefreshToken.user_id == user_id,
+            RefreshToken.revoked_at.is_(None),
+            RefreshToken.expires_at > now,
+        )
+    ).all()
+    if not live:
+        return []
+    started = dict(
+        db.execute(
+            select(RefreshToken.family_id, func.min(RefreshToken.created_at))
+            .where(RefreshToken.family_id.in_({token.family_id for token in live}))
+            .group_by(RefreshToken.family_id)
+        ).all()
+    )
+    sessions = {}
+    for token in live:
+        current = sessions.get(token.family_id)
+        if current is None or token.created_at > current.last_active_at:
+            signed_in = started.get(token.family_id) or token.created_at
+            sessions[token.family_id] = ActiveSession(
+                family_id=token.family_id,
+                signed_in_at=_aware(signed_in),
+                last_active_at=token.created_at,
+                expires_at=token.expires_at,
+                user_agent=token.user_agent,
+                ip_address=token.ip_address,
+            )
+    return sorted(sessions.values(), key=lambda item: item.last_active_at, reverse=True)
+
+
+def _aware(value: datetime) -> datetime:
+    # Aggregates bypass the UTCDateTime column type and come back naive (stored as UTC).
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+def family_of(db: Session, refresh_token: str | None) -> str | None:
+    """The family of a refresh token, or ``None`` when it is unknown."""
+    if not refresh_token:
+        return None
+    return db.scalar(
+        select(RefreshToken.family_id).where(
+            RefreshToken.token_hash == hash_refresh_token(refresh_token)
+        )
+    )
+
+
+def revoke_user_family(db: Session, user_id: int, family_id: str) -> bool:
+    """Sign out one of the user's devices. Returns ``False`` if it is not theirs or not live."""
+    result = db.execute(
+        update(RefreshToken)
+        .where(
+            RefreshToken.user_id == user_id,
+            RefreshToken.family_id == family_id,
+            RefreshToken.revoked_at.is_(None),
+        )
+        .values(revoked_at=utcnow())
+    )
+    return result.rowcount > 0
+
+
+def revoke_other_families(db: Session, user_id: int, keep_family: str | None) -> int:
+    """Sign out every device except ``keep_family``. Returns how many sessions ended."""
+    families = {session.family_id for session in active_sessions(db, user_id)}
+    families.discard(keep_family)  # type: ignore[arg-type]
+    for family in families:
+        revoke_family(db, family)
+    return len(families)
+
+
+def session_user(db: Session, refresh_token: str) -> User | None:
+    """The owner of a refresh token, whether or not the token is still live."""
+    return db.scalar(
+        select(User)
+        .join(RefreshToken, RefreshToken.user_id == User.id)
+        .where(RefreshToken.token_hash == hash_refresh_token(refresh_token))
+    )

@@ -30,7 +30,7 @@ def build_sessions(
     Weeks are counted from the Monday of the start week. Dates before the start date
     are skipped, so a semester starting mid-week has fewer sessions in its first week.
     Sessions have no ``instructor_id`` until faculty accounts are linked to courses
-    (Module 8); the prototype pointed every session at user 1.
+    (Module 21); the prototype pointed every session at user 1.
     """
     start: date | None = course.start_date
     if start is None or not course.semester_weeks:

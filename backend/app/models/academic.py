@@ -100,7 +100,7 @@ class ClassSession(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"))
     # The faculty member who teaches the session. Unset until faculty accounts are
-    # linked to courses (Module 8); the course's ``instructor`` name is used meanwhile.
+    # linked to courses (Module 21); the course's ``instructor`` name is used meanwhile.
     instructor_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), index=True
     )

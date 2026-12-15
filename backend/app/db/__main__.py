@@ -8,6 +8,9 @@ Run from ``backend/`` (or anywhere, with the package installed)::
     python -m app.db seed --reset      # back up, wipe and re-seed (development only)
     python -m app.db create-admin --email it@uni.edu --name "IT Office"
                                        # create (or promote) an administrator account
+    python -m app.db create-owner --email you@example.com --name "Your Name"
+                                       # create (or promote) the platform owner, who alone
+                                       # can grant and revoke administrator access
 
 ``--database-url`` overrides ``UNISHIELD_DATABASE_URL`` for any command.
 """
@@ -41,7 +44,8 @@ from app.db.seed import (
     seed_demo_data,
 )
 from app.db.session import build_engine, build_session_factory
-from app.models import Role, User
+from app.models import AuditAction, Role, User
+from app.services import audit
 from app.services.auth import normalize_email, revoke_all
 
 logger = logging.getLogger("unishield.db")
@@ -69,16 +73,20 @@ def _parser() -> argparse.ArgumentParser:
         "--no-accounts", action="store_true", help="do not create the demo sign-in accounts"
     )
 
-    admin = commands.add_parser(
-        "create-admin", help="create an administrator, or reset an existing account to admin"
-    )
-    admin.add_argument("--email", required=True)
-    admin.add_argument("--name", default="Administrator")
-    admin.add_argument(
-        "--password-stdin",
-        action="store_true",
-        help="read the password from standard input instead of prompting",
-    )
+    for command, label, default_name in (
+        ("create-admin", "an administrator", "Administrator"),
+        ("create-owner", "the platform owner", "Platform Owner"),
+    ):
+        privileged = commands.add_parser(
+            command, help=f"create {label}, or promote an existing account and reset its password"
+        )
+        privileged.add_argument("--email", required=True)
+        privileged.add_argument("--name", default=default_name)
+        privileged.add_argument(
+            "--password-stdin",
+            action="store_true",
+            help="read the password from standard input instead of prompting",
+        )
     return parser
 
 
@@ -91,7 +99,7 @@ def _read_password(from_stdin: bool) -> str:
     return first
 
 
-def _create_admin(engine: Engine, email: str, name: str, password: str) -> int:
+def _create_privileged(engine: Engine, email: str, name: str, password: str, role: Role) -> int:
     email = normalize_email(email)
     if "@" not in email:
         print("error: --email must be an email address", file=sys.stderr)
@@ -102,18 +110,35 @@ def _create_admin(engine: Engine, email: str, name: str, password: str) -> int:
         return 1
     with build_session_factory(engine)() as db:
         user = db.query(User).filter(User.email == email).one_or_none()
-        created = user is None
-        if created:
-            user = User(name=name, email=email, role=Role.ADMIN)
+        previous_role = None if user is None else user.role
+        if user is None:
+            user = User(name=name, email=email, role=role)
             db.add(user)
         else:
-            user.role = Role.ADMIN
+            user.role = role
             user.is_active = True
         user.password_hash = hash_password(password)
         db.flush()
         revoke_all(db, user.id)
+        if previous_role is None:
+            audit.record(
+                db,
+                AuditAction.USER_CREATED,
+                actor=None,
+                target=user,
+                details={"role": role.value, "source": "command line"},
+            )
+        elif previous_role != role:
+            audit.record(
+                db,
+                AuditAction.ROLE_CHANGED,
+                actor=None,
+                target=user,
+                details={"role": [previous_role.value, role.value], "source": "command line"},
+            )
         db.commit()
-        print(f"{'created' if created else 'updated'}  : administrator {email} (id {user.id})")
+        label = "owner" if role is Role.OWNER else "administrator"
+        print(f"{'updated' if previous_role else 'created'}  : {label} {email} (id {user.id})")
     return 0
 
 
@@ -140,14 +165,15 @@ def main(argv: list[str] | None = None) -> int:
             print(f"schema   : {result.previous_revision or '(none)'} -> {result.current_revision}")
             return 0
 
-        if args.command == "create-admin":
+        if args.command in ("create-admin", "create-owner"):
             upgrade_database(engine)
             try:
                 password = _read_password(args.password_stdin)
             except (ValueError, EOFError, KeyboardInterrupt) as exc:
                 print(f"error: {exc or 'cancelled'}", file=sys.stderr)
                 return 1
-            return _create_admin(engine, args.email, args.name, password)
+            role = Role.OWNER if args.command == "create-owner" else Role.ADMIN
+            return _create_privileged(engine, args.email, args.name, password, role)
 
         # seed
         upgrade_database(engine)

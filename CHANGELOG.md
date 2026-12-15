@@ -6,6 +6,30 @@ Each `0.N.0` release corresponds to roadmap module *N* (see [`docs/roadmap.md`](
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-15 · Module 7: Platform owner & access governance
+
+### Added
+
+- **Platform-owner role** (`owner`) above administrators. Only an owner can create, change, deactivate or reset the password of administrator and owner accounts, and only an owner can grant or withdraw the administrator and owner roles. Administrators keep managing faculty, security officers and students. The rules live in one place (`app/services/access.py`) and are enforced on every request.
+- `python -m app.db create-owner --email … --name …` creates the first owner or promotes an existing account; it is also the recovery path for a locked-out owner. The demo seed adds `owner@example.edu`.
+- **Audit trail** (`audit_events` table, migration `0004`): sign-ins and sign-outs, password changes and resets, account creation and edits (with old and new values), role changes, deactivation and reactivation, profile changes and remote sign-outs. Each event keeps who acted, on whose account, both names as they were at the time, the IP address and the time. Secrets are never recorded.
+- `GET /api/v1/audit` for owners and administrators, filtered by action and person, newest first.
+- **Signed-in devices:** `GET /api/v1/auth/sessions` lists the browsers where an account is signed in; `DELETE /api/v1/auth/sessions/{id}` signs out one of them and `POST /api/v1/auth/sessions/revoke-others` all but the current one.
+- `PATCH /api/v1/auth/me` lets staff change their display name (student records stay with the institution) and `GET /api/v1/auth/activity` returns the recent events on the caller's own account.
+- Web app, **Users & access**:
+  - An **Access log** tab with action and person filters, readable descriptions of each change and paging.
+  - Administrator and owner accounts are locked ("Owner only") for administrators, and the role list offers only the roles the signed-in user may give.
+  - The "Administrators" tab groups owners and administrators.
+- Web app, **My account**: inline display-name editing, a **Signed-in devices** card (browser and operating system, IP address, sign-in and last-activity times; sign out one device or all others) and a **Recent activity** card.
+- Documentation: owner rules, the audit trail and signed-in devices in `docs/authentication.md`; `docs/product.md` now records the owner's authority, the two supported languages (English and Urdu) and the desktop-first web application; `docs/database.md` covers the authentication and audit tables.
+
+### Changed
+
+- **Roadmap revised.** The vision control room (gender-mixing and uniform engines, multi-camera workers, real-time alerts, live control-room screen) moves ahead of the academic core and becomes Modules 9–17. Module 8 is internationalisation (English and Urdu, right-to-left). Face-recognition attendance is Modules 18–20 and the academic core Modules 21–25. Module references across the code and documentation follow the new numbering.
+- The web app is described and tested as a desktop application; the phone screenshot in the README was replaced by the access log and the account page.
+- Administrators can now edit the non-access details of their own account (name, department and so on); changing their own role or deactivating themselves is still refused.
+- The user editor only sends the role when it changes, so saving your own account never trips the "cannot change your own role" rule.
+
 ## [0.6.1] — 2026-12-15 · Release images
 
 ### Fixed
@@ -216,7 +240,8 @@ Each `0.N.0` release corresponds to roadmap module *N* (see [`docs/roadmap.md`](
 - Obsolete scripts: a broken seed script, an ad-hoc migration, scratch test scripts and an empty `test.db`.
 - Orphaned bytecode from deleted classifiers and unused `create-next-app` assets.
 
-[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.4.0...v0.5.0

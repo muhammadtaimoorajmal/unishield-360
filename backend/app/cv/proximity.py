@@ -1,6 +1,6 @@
 """Pixel-distance proximity rule between tracked individuals.
 
-Limitations (addressed in Module 19): distances are measured between box centres in
+Limitations (addressed in Module 13): distances are measured between box centres in
 image pixels, with no camera calibration, depth, zones or minimum duration. A flag
 means "two boxes are close in the image", which is not evidence of an interaction.
 """

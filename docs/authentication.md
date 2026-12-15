@@ -6,22 +6,40 @@ UniShield 360 handles CCTV evidence, attendance records and, later, biometric da
 
 | Role | Who | Can do |
 | --- | --- | --- |
-| `admin` | IT office, system owners | Everything: manage users and the course catalogue, all attendance work, cameras and policy events |
+| `owner` | The platform owner (the product's licensor, or the person a customer appoints) | Everything an administrator can, plus creating, changing and deactivating administrator and owner accounts |
+| `admin` | IT office, registrar | Everything else: manage faculty, security and student accounts and the course catalogue, all attendance work, cameras and policy events |
 | `faculty` | Instructors | Rosters, enrollment, class sessions, attendance marking, students' eligibility |
 | `security` | Campus security and discipline staff | Live cameras, evidence images, reviewing uniform and gender-mixing events |
 | `student` | Students | Their own attendance and eligibility |
 
 Monitoring (cameras and policy events) and academic work (attendance) are deliberately separate: faculty do not see CCTV evidence, and security staff do not see attendance.
 
+### Who can manage whom
+
+Access to the platform is controlled by its owner. The rules are enforced by the API (`app/services/access.py`); the web app only reflects them.
+
+| Signed in as | Can create or change | Can give the roles |
+| --- | --- | --- |
+| `owner` | Every account | Student, faculty, security officer, administrator, owner |
+| `admin` | Faculty, security officers and students | Student, faculty, security officer |
+
+- An administrator who tries to change an owner or administrator account receives `403`, as does one who tries to give the administrator or owner role.
+- Nobody can change their own role or deactivate their own account (`409`), so the last owner cannot lock themselves out by mistake. Everyone can still edit the other details of their own account.
+- Changing a role, deactivating an account or resetting a password signs that user out on every device at once.
+
 ### Endpoint permissions
+
+The owner has every permission an administrator has; the `admin` column applies to both.
 
 | Endpoints | admin | faculty | security | student |
 | --- | :-: | :-: | :-: | :-: |
 | `GET /`, `/health/*` (public) | ✅ | ✅ | ✅ | ✅ |
-| `/api/v1/auth/*` (own session and password) | ✅ | ✅ | ✅ | ✅ |
+| `/api/v1/auth/*` (own session, password, devices and activity) | ✅ | ✅ | ✅ | ✅ |
+| `PATCH /api/v1/auth/me` (own display name) | ✅ | ✅ | ✅ | — |
 | `GET /api/v1/attendance_module/courses` | ✅ | ✅ | ✅ | ✅ |
 | Course create, update, delete | ✅ | — | — | — |
-| `/api/v1/users` (user administration) | ✅ | — | — | — |
+| `/api/v1/users` (user administration, limited by the table above) | ✅ | — | — | — |
+| `GET /api/v1/audit` (access log) | ✅ | — | — | — |
 | Rosters, enrollment, sessions, marking, `attendance_module/users` | ✅ | ✅ | — | — |
 | `GET …/students/{id}/summary`, `GET /api/v1/attendance/{id}` | ✅ | ✅ | — | own record only |
 | `/api/v1/violations`, review | ✅ | — | ✅ | — |
@@ -67,11 +85,32 @@ Requests authenticated by cookie that change state (`POST`, `PUT`, `PATCH`, `DEL
 
 The live-alerts WebSocket accepts a bearer header or the access cookie. A cookie is accepted only when the handshake's `Origin` is one of `UNISHIELD_CORS_ORIGINS`, which prevents cross-site WebSocket hijacking. Rejected sockets are closed with code `4401`.
 
+### Signed-in devices
+
+Every sign-in starts a session family: the chain of refresh tokens that rotation produces for one browser. `GET /api/v1/auth/sessions` lists the caller's live families with the browser (user agent), IP address, sign-in time and last activity, and marks the one making the request. Users can sign out a single other device (`DELETE /api/v1/auth/sessions/{id}`) or every device except the current one (`POST /api/v1/auth/sessions/revoke-others`). The current session is ended with the normal sign-out instead, so the endpoint returns `409` for it. A session of another user is reported as not found.
+
+### Audit trail
+
+Every security-relevant action is written to the `audit_events` table in the same transaction as the change itself:
+
+| Action | Recorded when |
+| --- | --- |
+| `signed_in`, `signed_out` | A user signs in or out |
+| `password_changed` | A user changes their own password |
+| `session_revoked` | A user signs out one or more of their other devices |
+| `profile_updated` | A user changes their own display name |
+| `user_created`, `user_updated` | An administrator or owner creates or edits an account (the changed fields, old and new values) |
+| `role_changed` | A role is granted or withdrawn, including from the command line |
+| `user_deactivated`, `user_reactivated` | An account is switched off or on |
+| `password_reset` | An administrator or owner sets a new password for someone |
+
+Each event stores who acted, whose account was affected, both names as they were at the time (so the history survives later renames and deletions), the IP address and the time. Passwords and password hashes are never written to the trail. Owners and administrators read it with `GET /api/v1/audit` (filters: `action`, `user_id`; paged newest first) and on the **Access log** tab of *Users & access*. Every user sees the events on their own account under *My account → Recent activity* (`GET /api/v1/auth/activity`).
+
 ### Brute-force protection
 
 After `UNISHIELD_LOGIN_MAX_ATTEMPTS` (5) failed sign-ins within `UNISHIELD_LOGIN_WINDOW_SECONDS` (15 minutes), further attempts for that account, or from that IP address, receive `429 Too Many Requests` with a `Retry-After` header. A successful sign-in clears the account counter. Failed and successful sign-ins are logged.
 
-The limiter is held in memory per API process. Deployments with several API processes get a shared limiter with Redis in Module 21.
+The limiter is held in memory per API process. Deployments with several API processes get a shared limiter with Redis in Module 16.
 
 ### Other protections
 
@@ -81,23 +120,25 @@ The limiter is held in memory per API process. Deployments with several API proc
 
 ## Operating it
 
-### First administrator
+### First owner and administrators
 
 ```bash
 cd backend
-python -m app.db create-admin --email it-office@university.edu --name "IT Office"
+python -m app.db create-owner --email owner@example.com --name "Platform Owner"
+python -m app.db create-admin --email it-office@university.edu --name "IT Office"     # optional
 ```
 
-The command prompts for the password twice (or reads it from standard input with `--password-stdin`, for scripts). Running it for an existing email turns that account into an active administrator with the new password and signs out its sessions, which is also the recovery procedure for a locked-out administrator.
+Inside Docker, prefix the commands with `docker compose exec backend`. Each command prompts for the password twice (or reads it from standard input with `--password-stdin`, for scripts). Running it for an existing email turns that account into an active owner or administrator with the new password and signs out its sessions. This is also the recovery procedure for a locked-out owner, and it is recorded in the audit trail with the source "command line".
 
-Administrators then create other accounts with `POST /api/v1/users` (a user-management screen arrives in Module 7). Users without a password, such as imported students, exist for attendance but cannot sign in.
+The owner then grants administrator access in the web app (*Users & access*), and administrators create the other accounts there or with `POST /api/v1/users`. Users without a password, such as imported students, exist for attendance but cannot sign in.
 
 ### Demo accounts
 
-`python -m app.db seed` creates four demo accounts that share the password `UniShield-Demo-2026`:
+`python -m app.db seed` creates five demo accounts that share the password `UniShield-Demo-2026`:
 
 | Role | Email |
 | --- | --- |
+| owner | `owner@example.edu` |
 | admin | `admin@example.edu` |
 | faculty | `faculty@example.edu` |
 | security | `security@example.edu` |
@@ -111,6 +152,6 @@ They exist for demonstrations only. Never seed a production database, or pass `-
 2. Set `UNISHIELD_SECRET_KEY` to a random value of at least 32 characters. The server refuses to start in production without one. Generate it with `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Changing the key signs everybody out.
 3. Serve the API and the web app over HTTPS, preferably from the same site (for example `https://unishield.university.edu` and `https://unishield.university.edu/api`, or `api.` and `app.` subdomains of the same domain), so the SameSite cookies work.
 4. Set `UNISHIELD_CORS_ORIGINS` to the exact web-app origin and, for the web app, `NEXT_PUBLIC_API_URL` to the API base URL.
-5. Create the first administrator with `create-admin`; do not seed demo data.
+5. Create the platform owner with `create-owner` (and administrators in the web app or with `create-admin`); do not seed demo data.
 
 Outside production, an unset secret key is replaced by a random key at startup, with a warning. Everyone is then signed out whenever the server restarts.

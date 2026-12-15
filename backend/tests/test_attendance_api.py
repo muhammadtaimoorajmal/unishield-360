@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+
+from app.models import Role
 
 BASE = "/api/v1/attendance_module"
 
@@ -307,8 +310,9 @@ def test_summary_for_unknown_student_is_404(client: TestClient) -> None:
     assert client.get(f"{BASE}/students/999/summary").status_code == 404
 
 
-def test_users_filtered_by_role(client: TestClient) -> None:
-    client.post("/api/v1/users", json={"name": "Admin", "role": "admin"})
-    client.post("/api/v1/users", json={"name": "Stu", "role": "student"})
-    admins = client.get(f"{BASE}/users", params={"role": "admin"}).json()
+def test_users_filtered_by_role(client_as: Callable[[Role], TestClient]) -> None:
+    owner = client_as(Role.OWNER)  # only owners can create administrators
+    assert owner.post("/api/v1/users", json={"name": "Admin", "role": "admin"}).status_code == 201
+    owner.post("/api/v1/users", json={"name": "Stu", "role": "student"})
+    admins = owner.get(f"{BASE}/users", params={"role": "admin"}).json()
     assert [u["name"] for u in admins] == ["Test Admin", "Admin"]

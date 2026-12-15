@@ -37,7 +37,7 @@ class User(Base):
     semester: Mapped[str | None] = mapped_column(String(32))
     section: Mapped[str | None] = mapped_column(String(32))
 
-    # Reserved for face-recognition attendance (Modules 23–25); not used yet.
+    # Reserved for face-recognition attendance (Modules 18–20); not used yet.
     face_encoding: Mapped[str | None] = mapped_column(String)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 

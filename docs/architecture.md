@@ -2,7 +2,7 @@
 
 This document describes the system **as it is today** and the **target architecture** the rebuild is moving towards. It is updated as modules land.
 
-## Current architecture (v0.6.0)
+## Current architecture (v0.7.0)
 
 ```mermaid
 flowchart TB
@@ -10,7 +10,7 @@ flowchart TB
 
     subgraph API["FastAPI process (backend/app)"]
         MW["Middleware<br/>CORS · request ID · access log · 500 handler · security headers"]
-        AUTH["Auth & RBAC<br/>app/api/deps.py · JWT + refresh rotation"]
+        AUTH["Auth & RBAC<br/>app/api/deps.py · JWT + refresh rotation · owner > admin"]
         MEDIA["/api/v1/media (admin, security)"]
         VP["VideoPipeline thread<br/>app/cv/pipeline.py"]
         DET["PersonDetector<br/>YOLOv8n ONNX via OpenCV DNN"]
@@ -18,7 +18,7 @@ flowchart TB
         TRK["CentroidTracker"]
         PROX["GenderProximityAnalyzer<br/>pairwise pixel distance"]
         REST["REST routes<br/>app/api/routes/*"]
-        SVC["Services<br/>timetable · eligibility"]
+        SVC["Services<br/>auth · access rules · audit trail · timetable · eligibility"]
         HEALTH["/health/live · /health/ready"]
         MJPEG["/api/v1/video_feed (MJPEG)"]
         VP --> DET --> CLS --> TRK --> PROX
@@ -62,11 +62,11 @@ flowchart TB
 | `app/main.py` | `create_app(settings)` application factory. The lifespan applies pending migrations (backing up an existing SQLite file first), ensures the media folder exists, starts the video pipeline (when `UNISHIELD_CAMERA_ENABLED`) and stops it and disposes the engine on shutdown. Engine, session factory, settings and pipeline live on `app.state`, so tests can build isolated apps |
 | `app/core/` | `config.py` typed settings (`UNISHIELD_*` variables, `backend/.env`); `logging.py` text or JSON logs with request IDs; `middleware.py` request-ID, access-log and security-header middleware (unhandled exceptions become 500 responses); `errors.py` uniform error body `{detail, code, request_id}`; `security.py` Argon2id hashing, password policy and the JWT token service; `ratelimit.py` the sign-in failure limiter |
 | `app/db/` | Declarative base with a constraint naming convention, `UTCDateTime` and enum column types, engine and session factory (SQLite: foreign keys on, WAL, transactional DDL), `get_db`, the Alembic migrations and runner (`migrate.py`), the synthetic demo seed, and the `python -m app.db` CLI. See [database.md](database.md) |
-| `app/models/` | `User`, `RefreshToken`, `Course`, `Enrollment`, `ClassSession`, `AttendanceRecord`, `Violation`, plus `StrEnum` value sets. Enums, uniqueness, ranges and cascades are enforced by the database |
+| `app/models/` | `User`, `RefreshToken`, `AuditEvent`, `Course`, `Enrollment`, `ClassSession`, `AttendanceRecord`, `Violation`, plus `StrEnum` value sets. Enums, uniqueness, ranges and cascades are enforced by the database |
 | `app/schemas/` | Pydantic request and response models, grouped by domain |
-| `app/services/` | `auth.py` (credential checks, session issue, refresh rotation with reuse detection, revocation), `timetable.py` (session generation, enrollment coverage, attendance rows) and `eligibility.py` (percentages and bands) — pure logic, unit-tested without HTTP |
+| `app/services/` | `auth.py` (credential checks, session issue, refresh rotation with reuse detection, revocation, signed-in devices), `access.py` (who may manage which accounts and grant which roles), `audit.py` (the audit trail), `timetable.py` (session generation, enrollment coverage, attendance rows) and `eligibility.py` (percentages and bands) — pure logic, unit-tested without HTTP |
 | `app/cv/` | `detector.py` ONNX inference and NMS; `classes.py` the 7 model classes and how each is interpreted; `tracker.py`; `proximity.py`; `pipeline.py` the capture thread, overlays, event recording and MJPEG frame sharing |
-| `app/api/` | `deps.py` authentication (bearer or cookie + CSRF) and `require_roles`. Routes: `health`, `auth`, `users`, `media`, `violations`, `attendance` (and the legacy `/api/v1/attendance/{id}` route), `stream` (MJPEG and the WebSocket placeholder) |
+| `app/api/` | `deps.py` authentication (bearer or cookie + CSRF) and `require_roles`. Routes: `health`, `auth`, `users` (and the `/api/v1/audit` access log), `media`, `violations`, `attendance` (and the legacy `/api/v1/attendance/{id}` route), `stream` (MJPEG and the WebSocket placeholder) |
 
 ### Request lifecycle
 
@@ -100,9 +100,9 @@ The backend and the web app are shipped as container images and run behind a Cad
 ### Known structural limitations
 
 - The CV pipeline and the attendance system share no data. Violations are not linked to students.
-- The video pipeline still runs inside the API process, with a single camera (separate workers in Module 17).
-- Violation confidence is a fixed placeholder, not the model score (Modules 18–20).
-- The WebSocket endpoint is an echo placeholder. The frontend polls instead (Module 21).
+- The video pipeline still runs inside the API process, with a single camera (separate workers in Module 12).
+- Violation confidence is a fixed placeholder, not the model score (Modules 14–15).
+- The WebSocket endpoint is an echo placeholder. The frontend polls instead (Module 16).
 
 The full list is in [`project-audit.md`](project-audit.md).
 

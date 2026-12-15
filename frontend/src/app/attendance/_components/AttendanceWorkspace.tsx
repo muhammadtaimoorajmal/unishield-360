@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { useCurrentUser } from "@/components/auth/AuthProvider";
 import { Skeleton } from "@/components/ui/feedback";
+import { isAdmin } from "@/lib/access";
 import type { Course } from "@/lib/types";
 import { useApiQuery } from "@/lib/use-api";
 
@@ -21,7 +22,7 @@ export function AttendanceWorkspace() {
   const courseParam = useSearchParams().get("course");
   const courses = useApiQuery<Course[]>(`${ATTENDANCE_API}/courses`);
   // Course create, edit and delete are administrator actions (the API enforces this).
-  const canManage = user.role === "admin";
+  const canManage = isAdmin(user.role);
   const [editor, setEditor] = useState<{ open: boolean; course: Course | null }>({ open: false, course: null });
 
   const selectedId = courseParam ? Number.parseInt(courseParam, 10) : null;

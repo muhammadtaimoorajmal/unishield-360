@@ -121,6 +121,7 @@ def db(anon: TestClient, app: FastAPI) -> Iterator[Session]:
 
 
 ACCOUNT_SPECS: dict[Role, dict[str, object]] = {
+    Role.OWNER: {"name": "Test Owner", "email": "owner@test.example.edu"},
     Role.ADMIN: {"name": "Test Admin", "email": "admin@test.example.edu"},
     Role.FACULTY: {"name": "Test Faculty", "email": "faculty@test.example.edu"},
     Role.SECURITY: {"name": "Test Security", "email": "security@test.example.edu"},

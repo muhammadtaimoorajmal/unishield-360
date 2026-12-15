@@ -115,7 +115,7 @@ function Workspace({
   const monitoring = isMonitoring(user.role);
   const [since] = useState(startOfTodayIso);
 
-  const health = useApiQuery<Readiness>(monitoring || user.role === "admin" ? "/health/ready" : null, {
+  const health = useApiQuery<Readiness>(monitoring ? "/health/ready" : null, {
     refreshMs: 30_000,
   });
   const events = useApiQuery<ViolationSummary>(
@@ -198,7 +198,7 @@ function Workspace({
           <p className="truncate text-sm font-semibold">{pageTitle(pathname)}</p>
 
           <div className="ml-auto flex items-center gap-2">
-            {(monitoring || user.role === "admin") && <SystemStatus health={health.data} error={health.error} />}
+            {monitoring && <SystemStatus health={health.data} error={health.error} />}
             <UserMenu user={user} onSignOut={() => void onSignOut()} />
           </div>
         </header>

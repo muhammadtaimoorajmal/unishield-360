@@ -31,8 +31,15 @@ CSRF_COOKIE = "unishield_csrf"
 CSRF_HEADER = "X-CSRF-Token"
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
-STAFF = (Role.ADMIN, Role.FACULTY)
-MONITORING = (Role.ADMIN, Role.SECURITY)
+#: Administrator-level access. Owners can do everything administrators can.
+ADMINS = (Role.OWNER, Role.ADMIN)
+STAFF = (*ADMINS, Role.FACULTY)
+MONITORING = (*ADMINS, Role.SECURITY)
+
+
+def client_ip(request: Request) -> str | None:
+    """The caller's address (behind the proxy, uvicorn's proxy-header support sets it)."""
+    return request.client.host if request.client else None
 
 
 def _unauthorized(detail: str = "Not authenticated") -> HTTPException:

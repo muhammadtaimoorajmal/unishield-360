@@ -4,7 +4,7 @@
 
 ## Roadmap module
 
-<!-- e.g. Module 10 — Attendance marking -->
+<!-- e.g. Module 23 — Attendance marking -->
 
 ## Type of change
 

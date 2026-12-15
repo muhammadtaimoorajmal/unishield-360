@@ -30,7 +30,7 @@ from app.models.enums import ViolationType
 
 logger = logging.getLogger(__name__)
 
-# Placeholder until real confidence scores are propagated (audit A-13, Modules 18–20).
+# Placeholder until real confidence scores are propagated (audit A-13, Modules 14–15).
 PLACEHOLDER_CONFIDENCE = 0.95
 MAX_CONSECUTIVE_READ_FAILURES = 30
 MJPEG_BOUNDARY = "frame"

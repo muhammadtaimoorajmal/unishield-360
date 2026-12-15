@@ -5,7 +5,7 @@ The class list matches the trained model's embedded metadata (see ``ml/README.md
 Interim interpretation (Module 2): only classes whose names are unambiguous drive the
 policies. The garment classes (Civilian, Formal, Org Shirt, Uniform) are displayed but
 neither infer a gender nor raise a violation, until their policy meaning is defined
-with the shared class registry in Module 14 (audit item A-01).
+with the shared class registry in Module 9 (audit item A-01).
 """
 
 from __future__ import annotations

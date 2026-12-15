@@ -1,6 +1,6 @@
 # UniShield 360 — Machine Learning Workspace
 
-This folder holds everything about the UniShield detection model: the weights (downloaded, not committed), the model card below, and data-collection tooling. Reproducible training and evaluation scripts arrive in Modules 13–14 of the [roadmap](../docs/roadmap.md).
+This folder holds everything about the UniShield detection model: the weights (downloaded, not committed), the model card below, and data-collection tooling. Reproducible training and evaluation scripts arrive in Module 9 of the [roadmap](../docs/roadmap.md).
 
 ```text
 ml/
@@ -53,7 +53,7 @@ python scripts/download_weights.py --all   # + PyTorch checkpoints for fine-tuni
 | 6 | `Female` |
 
 > [!CAUTION]
-> **Interim class interpretation.** The prototype assumed a 3-class model and, because of a decoding bug, labelled every detection as class 0 (audit A-01, A-22). Since v0.2.0 the backend decodes all 7 classes correctly (`backend/app/cv/classes.py`). Only `Male_Compliant`, `Male_Violation` and `Female` drive policy for now; the garment classes `Civilian`, `Formal`, `Org Shirt` and `Uniform` are detected and drawn but marked *policy pending* until the class taxonomy is documented and evaluated in Module 14. See [audit §4](../docs/project-audit.md#4-computer-vision-pipeline).
+> **Interim class interpretation.** The prototype assumed a 3-class model and, because of a decoding bug, labelled every detection as class 0 (audit A-01, A-22). Since v0.2.0 the backend decodes all 7 classes correctly (`backend/app/cv/classes.py`). Only `Male_Compliant`, `Male_Violation` and `Female` drive policy for now; the garment classes `Civilian`, `Formal`, `Org Shirt` and `Uniform` are detected and drawn but marked *policy pending* until the class taxonomy is documented and evaluated in Module 9. See [audit §4](../docs/project-audit.md#4-computer-vision-pipeline).
 
 ### Training configuration
 
@@ -78,7 +78,7 @@ Recovered from the checkpoint's embedded `train_args`:
 | last (epoch 50) | 0.9993 | 0.9996 | 0.9949 | 0.9815 |
 
 > [!WARNING]
-> **Treat these numbers as unverified.** Recall stayed at exactly 0.99962 in every one of the 50 epochs, and mAP50 was already 0.995 after epoch 1. That pattern usually means the validation set is too easy or overlaps with the training set. A likely cause is near-duplicate video frames landing on both sides of a random split. Real-world accuracy is unknown until Module 14 adds a held-out test set with scene-level splitting and per-class metrics.
+> **Treat these numbers as unverified.** Recall stayed at exactly 0.99962 in every one of the 50 epochs, and mAP50 was already 0.995 after epoch 1. That pattern usually means the validation set is too easy or overlaps with the training set. A likely cause is near-duplicate video frames landing on both sides of a random split. Real-world accuracy is unknown until Module 9 adds a held-out test set with scene-level splitting and per-class metrics.
 
 ### Intended use and limitations
 

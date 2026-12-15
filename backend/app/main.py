@@ -32,7 +32,9 @@ DESCRIPTION = """
 UniShield 360 API: smart campus compliance monitoring, attendance and exam eligibility.
 
 * **Authentication**: email and password sign-in with short-lived access tokens,
-  rotating refresh tokens and role-based access (admin, faculty, security, student).
+  rotating refresh tokens and role-based access (owner, admin, faculty, security,
+  student); your profile and signed-in devices.
+* **Users** and **Audit**: account administration and the trail of access changes.
 * **Attendance**: courses, timetable generation, enrollment, marking, eligibility.
 * **Violations**: policy events from the computer-vision pipeline, with human review.
 * **Live video**: annotated MJPEG stream from the monitoring camera.
@@ -42,10 +44,17 @@ UniShield 360 API: smart campus compliance monitoring, attendance and exam eligi
 
 OPENAPI_TAGS = [
     {"name": "Health", "description": "Service information and health probes."},
-    {"name": "Authentication", "description": "Sign-in, token refresh, sign-out."},
+    {
+        "name": "Authentication",
+        "description": "Sign-in, token refresh, sign-out, your profile and signed-in devices.",
+    },
     {"name": "Attendance", "description": "Courses, enrollment, sessions and eligibility."},
     {"name": "Violations", "description": "Computer-vision policy events and their review."},
-    {"name": "Users", "description": "Students, faculty and administrators."},
+    {
+        "name": "Users",
+        "description": "Accounts and roles. Only owners can manage administrator accounts.",
+    },
+    {"name": "Audit", "description": "Who signed in and who changed which account, when."},
     {"name": "Live video", "description": "Annotated camera stream and live alerts."},
     {"name": "Media", "description": "Evidence snapshots (authenticated)."},
 ]

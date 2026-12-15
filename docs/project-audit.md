@@ -80,28 +80,28 @@ Further pipeline findings:
 - The live camera stream and evidence snapshots are reachable without authentication. *(Fixed in Module 4: admin and security roles only.)*
 - The development database contains personal data (student names and roll numbers). It is excluded from version control.
 - Planned biometric features need explicit consent, encrypted template storage, retention limits and a non-biometric alternative.
-- Violation reviews record no reviewer identity or reason, so there is no audit trail. *(Module 4 records the reviewer and time; reasons and a full audit log arrive in Module 22.)*
+- Violation reviews record no reviewer identity or reason, so there is no audit trail. *(Module 4 records the reviewer and time; Module 7 adds an audit trail of sign-ins and account changes; review reasons and review history arrive in Module 17.)*
 
 ## 8. Issue register
 
 | ID | Severity | Issue | Resolved in |
 | --- | --- | --- | --- |
 | A-01 | Critical | 3-class assumption against a 7-class model | 🟡 Module 2: all 7 classes decoded, garment classes marked *policy pending*; full fix in Modules 14–15 |
-| A-02 | Critical | Course edit wipes attendance | Module 8 |
-| A-03 | Critical | Eligibility counts unmarked/invalid statuses as present | 🟡 Module 2: invalid statuses rejected; counting rules fixed in Modules 10–11 |
+| A-02 | Critical | Course edit wipes attendance | Module 21 |
+| A-03 | Critical | Eligibility counts unmarked/invalid statuses as present | 🟡 Module 2: invalid statuses rejected; counting rules fixed in Modules 23–24 |
 | A-04 | Critical | No authentication / authorisation | ✅ Module 4 |
 | A-05 | High | Snapshot filename collisions | ✅ Module 2 |
 | A-06 | High | `POST /users` always fails | ✅ Module 2 |
-| A-07 | High | Unverified training metrics / possible leakage | Module 14 |
-| A-08 | High | Dataset and training configuration missing from repository | Module 13 |
-| A-09 | High | Camera opened at import time, no reconnection, MJPEG busy loop | ✅ Module 2 (multi-camera management in Module 17) |
-| A-10 | High | Reviewed violations reappear; filter does nothing | Module 22 |
+| A-07 | High | Unverified training metrics / possible leakage | Module 9 |
+| A-08 | High | Dataset and training configuration missing from repository | Module 9 |
+| A-09 | High | Camera opened at import time, no reconnection, MJPEG busy loop | ✅ Module 2 (multi-camera management in Module 12) |
+| A-10 | High | Reviewed violations reappear; filter does nothing | ✅ Module 6: the API filters by status and policy, and the review queue shows pending, confirmed and dismissed events separately |
 | A-11 | Medium | Working-directory-dependent paths, no configuration | ✅ Module 2 |
 | A-12 | Medium | No migrations; enums and uniqueness not enforced | ✅ Module 3 |
-| A-13 | Medium | Hard-coded confidence values | Modules 18–20 |
-| A-14 | Medium | Pixel-only proximity rule | Module 19 |
+| A-13 | Medium | Hard-coded confidence values | Modules 14–15 |
+| A-14 | Medium | Pixel-only proximity rule | Module 13 |
 | A-15 | Medium | Tailwind classes without Tailwind; static dashboard | ✅ Module 6: Tailwind CSS 4 design system; the dashboard shows live events, today's counts and system health (analytics in Module 26) |
-| A-16 | Medium | Server-side session lock missing | Module 10 |
+| A-16 | Medium | Server-side session lock missing | Module 23 |
 | A-17 | Low | Naive UTC timestamps shown as local time | 🟡 Module 3: API returns explicit UTC (`…Z`); frontend display in Module 6 |
 | A-18 | Low | Duplicate code (static mount, `get_db`, schemas) | ✅ Module 2 |
 | A-19 | Low | Unpinned dependencies; unused packages | ✅ Module 5: hash-locked backend dependencies (`backend/requirements.lock`), npm lock file enforced with `npm ci`, Dependabot |

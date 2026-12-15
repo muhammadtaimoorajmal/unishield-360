@@ -17,56 +17,62 @@ What the finished product must do, including the gender-mixing, men-only uniform
 | 5 | Quality gates & CI/CD | GitHub Actions CI (SQLite and PostgreSQL, two Python versions, frontend type-check/lint/build), CodeQL, Dependabot, hash-locked dependencies, Docker images with SBOM and provenance on GitHub Packages, Compose stack with reverse proxy | ✅ `v0.5.0` |
 | 6 | Frontend foundation | Complete visual redesign: Tailwind CSS 4 design system, component library, role-aware app shell, light and dark themes, sign-in, dashboard, review queue, live monitoring, attendance workspace, students, users and account pages | ✅ `v0.6.0` |
 
-## Phase 2 — Academic core
+## Phase 2 — Platform
+
+| # | Module | Scope | Status |
+| --- | --- | --- | --- |
+| 7 | Platform owner & access governance | Platform-owner role above administrators (only the owner grants or withdraws administrator access), audit trail of every sign-in and account change with an access-log screen, profile editing, signed-in devices with remote sign-out, recent account activity | ✅ `v0.7.0` |
+| 8 | Internationalisation | English and Urdu only: complete Urdu translation with right-to-left layout and Nastaliq typography, per-user language preference, locale-aware dates and numbers | ⏳ |
+
+## Phase 3 — Vision control room
+
+The highest-priority product capability: an administrator or security officer watches every camera from one screen, with gender-mixing and uniform detections drawn live and raised as alerts. Development and demonstrations start on a laptop webcam; IP cameras (RTSP) follow without code changes. Live speed is a hard requirement in every module of this phase.
+
+| # | Module | Scope | Status |
+| --- | --- | --- | --- |
+| 9 | Class taxonomy & evaluation | One class registry shared by training and inference, the meaning of every class, held-out test set, per-class metrics, leakage check, reproducible training and export scripts | ⏳ |
+| 10 | Inference engine | ONNX Runtime with hardware acceleration where available, vectorised post-processing, correct letterboxing, frame skipping under load, benchmarks with frames-per-second targets | ⏳ |
+| 11 | Multi-object tracking | ByteTrack, temporal label smoothing so one bad frame never flips a person's class, track lifecycle | ⏳ |
+| 12 | Camera management | Camera registry (webcam / RTSP / video file), one background worker per camera, automatic reconnection, per-camera health and frame rate | ⏳ |
+| 13 | Gender-mixing engine | Pixel-to-metre calibration per camera, 5 m default distance, minimum duration, walking-together detection from shared movement, zones, evidence that shows both people | ⏳ |
+| 14 | Uniform engine (men only) | White shirt with grey or black trousers is compliant; anything else flagged after multi-frame confirmation; women are never evaluated | ⏳ |
+| 15 | Evidence pipeline | Unique snapshots and short clips, deduplication of repeated events, configurable retention | ⏳ |
+| 16 | Real-time alerts | Authenticated WebSocket push, on-screen and audible alerts, per-role notification rules | ⏳ |
+| 17 | Control room | Live multi-camera grid with overlays, alert feed, full-screen camera view, review queue with reasons and history | ⏳ |
+
+## Phase 4 — Face-recognition attendance
+
+| # | Module | Scope | Status |
+| --- | --- | --- | --- |
+| 18 | Face enrollment & consent | Consent records, guided capture with quality checks, encrypted face templates, non-biometric fallback | ⏳ |
+| 19 | Recognition engine | Face detection and embedding, calibrated match thresholds, liveness (anti-spoofing) checks | ⏳ |
+| 20 | Automated attendance | Camera-to-session linking, automatic marking, instructor review of low-confidence matches | ⏳ |
+
+## Phase 5 — Academic core
 
 Each module ships backend, frontend and tests together.
 
 | # | Module | Scope | Status |
 | --- | --- | --- | --- |
-| 7 | People management | Students, faculty and administrators; CSV import; search and pagination | ⏳ |
-| 8 | Semesters, courses & timetables | Semester entity, timetable engine, course edits that preserve existing attendance | ⏳ |
-| 9 | Enrollment & sessions | Theory/lab enrollment, session generation and rescheduling | ⏳ |
-| 10 | Attendance marking | Validated statuses, server-side session locking, bulk marking, audit trail | ⏳ |
-| 11 | Eligibility engine | Configurable threshold (75% default), correct treatment of unmarked/leave records, explainable results | ⏳ |
-| 12 | Reports & student portal | PDF/Excel exports, eligibility reports, student self-service view | ⏳ |
-
-## Phase 3 — AI / ML
-
-| # | Module | Scope | Status |
-| --- | --- | --- | --- |
-| 13 | ML workspace | Dataset configuration, reproducible training/export scripts, experiment tracking | ⏳ |
-| 14 | Class taxonomy & evaluation | One class registry shared by training and inference, held-out test set, per-class metrics, leakage check | ⏳ |
-| 15 | Inference engine | ONNX Runtime, vectorised post-processing, correct letterboxing, benchmarks | ⏳ |
-| 16 | Multi-object tracking | ByteTrack, temporal label smoothing, track lifecycle | ⏳ |
-| 17 | Camera management | Camera registry (webcam / RTSP / file), background video worker, reconnection, health status | ⏳ |
-
-## Phase 4 — Policies & real-time
-
-| # | Module | Scope | Status |
-| --- | --- | --- | --- |
-| 18 | Uniform compliance engine | Policy rules, multi-frame confirmation, confidence from the model | ⏳ |
-| 19 | Proximity policy engine | Calibration (pixel → metre), zones, minimum duration, per-camera enable/disable | ⏳ |
-| 20 | Evidence pipeline | Unique snapshot storage, deduplication, evidence clips, retention | ⏳ |
-| 21 | Real-time alerts | Redis pub/sub, authenticated WebSocket push, notifications | ⏳ |
-| 22 | Monitoring & review UI | Live camera grid with overlays, review queue with reasons and audit history | ⏳ |
-
-## Phase 5 — Face-recognition attendance
-
-| # | Module | Scope | Status |
-| --- | --- | --- | --- |
-| 23 | Face enrollment & consent | Consent records, capture quality checks, encrypted embeddings | ⏳ |
-| 24 | Recognition engine | Face detection and embedding, calibrated match thresholds, basic anti-spoofing | ⏳ |
-| 25 | Automated attendance | Camera-to-session linking, automatic marking, instructor review of low-confidence matches | ⏳ |
+| 21 | Semesters, courses & timetables | Semester entity, timetable engine, course edits that preserve existing attendance | ⏳ |
+| 22 | People & enrollment | Departments and programmes, CSV bulk import of students and faculty, theory/lab enrollment, session generation and rescheduling | ⏳ |
+| 23 | Attendance marking | Server-side session locking, bulk marking, corrections with an audit trail | ⏳ |
+| 24 | Eligibility engine | Configurable threshold (75% default), correct treatment of unmarked and leave records, explainable results | ⏳ |
+| 25 | Reports & student portal | PDF and Excel exports, eligibility reports, student self-service view of their own attendance | ⏳ |
 
 ## Phase 6 — Ship
 
 | # | Module | Scope | Status |
 | --- | --- | --- | --- |
 | 26 | Analytics dashboard | KPIs, attendance and compliance trends, charts | ⏳ |
-| 27 | Administration & governance | Settings UI, policy thresholds, retention, consent management, audit log | ⏳ |
-| 28 | End-to-end testing | Playwright E2E, load tests, CV regression suite | ⏳ |
+| 27 | Institution settings & governance | Institution profile and branding, policy thresholds, retention, consent management | ⏳ |
+| 28 | End-to-end testing | Playwright E2E suite in CI, load tests, CV regression suite | ⏳ |
 | 29 | Hardening | Security review, performance tuning, observability | ⏳ |
-| 30 | Release | Deployment guide, final documentation, **v1.0.0** | ⏳ |
+| 30 | Release | Installation and operations guides, final documentation, **v1.0.0** | ⏳ |
+
+### Changes to this plan
+
+- **After Module 6 (v0.7.0):** the vision control room moved ahead of the academic core because gender-mixing and uniform monitoring are the product's main purpose. Internationalisation (English and Urdu) became Module 8, and the platform-owner role was added as Module 7. People management merged into Module 22. The web application targets desktop browsers; phone layouts are kept usable but are not a goal before v1.0.0.
 
 ## Release conventions
 

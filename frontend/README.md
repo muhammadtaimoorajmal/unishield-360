@@ -1,6 +1,8 @@
 # UniShield 360 — Web app
 
-The UniShield 360 web application. Security officers use it to watch the cameras and review flagged events. Faculty use it to run attendance and track exam eligibility, students to check where they stand, and administrators to manage accounts.
+The UniShield 360 web application. Security officers use it to watch the cameras and review flagged events. Faculty use it to run attendance and track exam eligibility, students to check where they stand, and administrators to manage accounts. The platform owner decides who is an administrator.
+
+The app is designed for desktop browsers (control rooms, offices and staff workstations). Smaller screens remain usable, but phone layouts are not a design goal before v1.0.0.
 
 ## Stack
 
@@ -17,12 +19,12 @@ Every page is behind sign-in, and the navigation shows only what the signed-in r
 | --- | --- | --- | --- |
 | `/login` | Sign in | Everyone | `/api/v1/auth/*` |
 | `/` | Dashboard. Monitoring roles: today's gender-mixing and uniform alerts, events awaiting review, latest events, system health. Faculty: their courses. Students: attendance and eligibility per course | All | `/api/v1/violations/summary`, `/api/v1/violations`, `/health/ready`, attendance endpoints |
-| `/cameras` | Live monitoring: annotated camera feed with reconnect and full screen, pipeline status, active policies | Admin, security | `/api/v1/video_feed` |
-| `/violations` | Review queue: filter by status and policy, view evidence, confirm, dismiss or reopen (with undo) | Admin, security | `/api/v1/violations`, `/api/v1/media/*` |
-| `/attendance` | Courses, weekly timetables, class registers, rosters and exam eligibility. `?course=ID` opens a course | Admin, faculty | `/api/v1/attendance_module/*` |
-| `/students` | Student directory with a per-course attendance summary | Admin, faculty | `/api/v1/attendance_module/*` |
-| `/admin` | Users & access: create and edit accounts, roles, activation and password resets | Admin | `/api/v1/users` |
-| `/account` | Profile, theme and password change | All | `/api/v1/auth/*` |
+| `/cameras` | Live monitoring: annotated camera feed with reconnect and full screen, pipeline status, active policies | Owner, admin, security | `/api/v1/video_feed` |
+| `/violations` | Review queue: filter by status and policy, view evidence, confirm, dismiss or reopen (with undo) | Owner, admin, security | `/api/v1/violations`, `/api/v1/media/*` |
+| `/attendance` | Courses, weekly timetables, class registers, rosters and exam eligibility. `?course=ID` opens a course | Owner, admin, faculty | `/api/v1/attendance_module/*` |
+| `/students` | Student directory with a per-course attendance summary | Owner, admin, faculty | `/api/v1/attendance_module/*` |
+| `/admin` | Users & access. **Accounts:** create and edit accounts, roles, activation and password resets; administrator and owner accounts are locked unless you are the owner, and the role list offers only the roles you may give. **Access log:** every sign-in and account change, filterable by action and person | Owner, admin | `/api/v1/users`, `/api/v1/audit` |
+| `/account` | Profile (display name), theme, password change, signed-in devices with remote sign-out, recent activity on the account | All | `/api/v1/auth/*` |
 
 ## Source layout
 
@@ -42,7 +44,8 @@ src/
 └── lib/
     ├── api.ts              Fetch wrapper: cookies, CSRF header, one silent token refresh
     ├── use-api.ts          useApiQuery: loading and error state, polling while the tab is visible
-    ├── access.ts           Roles allowed on each route, safe redirects after sign-in
+    ├── access.ts           Roles allowed on each route, who may manage which role, safe redirects
+    ├── audit.ts            Labels for audit actions and changed fields; browser and OS from a user agent
     ├── types.ts            API response types
     ├── labels.ts           Display names and colours for event types, statuses and eligibility
     ├── format.ts           Dates, relative times and percentages
