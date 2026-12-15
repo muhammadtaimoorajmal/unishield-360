@@ -21,7 +21,7 @@ from app.core.security import (
     TokenService,
     hash_password,
     password_needs_rehash,
-    password_problems,
+    strength_issues,
     verify_password,
 )
 from app.db.__main__ import main
@@ -83,12 +83,12 @@ def test_password_hashing_round_trip() -> None:
     ],
 )
 def test_password_policy(password: str, fragment: str) -> None:
-    problems = password_problems(password, email=EMAIL, name="Officer Example")
+    problems = strength_issues(password, email=EMAIL, name="Officer Example")
     assert any(fragment in problem for problem in problems), problems
 
 
 def test_good_password_has_no_problems() -> None:
-    assert password_problems(PASSWORD, email=EMAIL, name="Officer Example") == []
+    assert strength_issues(PASSWORD, email=EMAIL, name="Officer Example") == []
 
 
 # --------------------------------------------------------------------------- tokens

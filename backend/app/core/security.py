@@ -56,7 +56,7 @@ def password_needs_rehash(password_hash: str) -> bool:
     return _hasher.check_needs_rehash(password_hash)
 
 
-def password_problems(
+def strength_issues(
     password: str, *, email: str | None = None, name: str | None = None
 ) -> list[str]:
     """Human-readable reasons a password is too weak (empty list = acceptable).

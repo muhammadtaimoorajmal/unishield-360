@@ -10,7 +10,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_roles
-from app.core.security import hash_password, password_problems
+from app.core.security import hash_password, strength_issues
 from app.db import get_db
 from app.models import Role, User
 from app.schemas import UserCreate, UserRead, UserUpdate
@@ -28,7 +28,7 @@ def _validated_password_hash(password: str, *, email: str | None, name: str) -> 
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="A user needs an email address to sign in with a password",
         )
-    problems = password_problems(password, email=email, name=name)
+    problems = strength_issues(password, email=email, name=name)
     if problems:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,

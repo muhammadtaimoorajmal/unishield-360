@@ -16,7 +16,7 @@ from app.core.security import (
     AuthError,
     TokenService,
     hash_password,
-    password_problems,
+    strength_issues,
     verify_password,
 )
 from app.db import get_db
@@ -29,6 +29,11 @@ logger = logging.getLogger("unishield.auth")
 router = APIRouter(prefix="/api/v1/auth", tags=["Authentication"])
 
 REFRESH_COOKIE_PATH = "/api/v1/auth"
+
+
+def _single_line(value: str | None) -> str:
+    """Strip line breaks so a client-supplied value cannot forge extra log lines."""
+    return (value or "-").replace("\r", "").replace("\n", "")
 
 
 def _client_ip(request: Request) -> str | None:
@@ -104,7 +109,7 @@ def login(
     user = auth_service.authenticate(db, payload.email, payload.password)
     if user is None:
         limiter.record_failure(*keys)
-        logger.info("Failed sign-in for %s from %s", payload.email, ip)
+        logger.info("Failed sign-in for %s from %s", _single_line(payload.email), _single_line(ip))
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect email or password"
         )
@@ -185,7 +190,7 @@ def change_password(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect"
         )
-    problems = password_problems(payload.new_password, email=user.email, name=user.name)
+    problems = strength_issues(payload.new_password, email=user.email, name=user.name)
     if problems:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,

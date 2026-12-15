@@ -6,6 +6,22 @@ Each `0.N.0` release corresponds to roadmap module *N* (see [`docs/roadmap.md`](
 
 ## [Unreleased]
 
+### Security
+
+- Resolved every open code-scanning alert:
+  - The failed sign-in log line strips line breaks from the client-supplied email address and IP, so a crafted value cannot forge log entries.
+  - `python -m app.db seed` no longer prints the demo password; it points to the README instead.
+  - Every GitHub Action is pinned to a full commit SHA (with its release in a comment); Dependabot keeps the pins current.
+
+### Fixed
+
+- `docker compose up` no longer creates a new anonymous volume each time: the backend's `/data` directory is now the named volume `backend-data`.
+
+### Changed
+
+- Backend dependency ranges allow OpenCV 5 and SQLAlchemy 2.1 (both tested in CI).
+- Dependabot skips TypeScript 7 and ESLint 10 until the Next.js 16 lint toolchain supports them.
+
 ## [0.5.0] — 2026-12-15 · Module 5: Quality gates, CI/CD & Docker
 
 ### Added

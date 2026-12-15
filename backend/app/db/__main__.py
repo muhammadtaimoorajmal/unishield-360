@@ -24,7 +24,7 @@ from sqlalchemy.engine import Engine
 from app import models as _models  # noqa: F401  (registers every table)
 from app.core.config import get_settings
 from app.core.logging import configure_logging
-from app.core.security import hash_password, password_problems
+from app.core.security import hash_password, strength_issues
 from app.db.migrate import (
     backup_sqlite,
     current_revision,
@@ -36,7 +36,6 @@ from app.db.migrate import (
 from app.db.seed import (
     DEFAULT_SEED,
     DEFAULT_STUDENTS,
-    DEMO_PASSWORD,
     SeedError,
     clear_all,
     seed_demo_data,
@@ -97,7 +96,7 @@ def _create_admin(engine: Engine, email: str, name: str, password: str) -> int:
     if "@" not in email:
         print("error: --email must be an email address", file=sys.stderr)
         return 1
-    problems = password_problems(password, email=email, name=name)
+    problems = strength_issues(password, email=email, name=name)
     if problems:
         print("error: password " + "; ".join(problems), file=sys.stderr)
         return 1
@@ -175,7 +174,7 @@ def main(argv: list[str] | None = None) -> int:
             f"{summary.attendance_records} attendance records ({summary.marked_records} marked)"
         )
         if summary.accounts:
-            print(f"sign in  : password {DEMO_PASSWORD!r} (demo only, never use in production)")
+            print("sign in  : demo password is in the README (demo only, never in production)")
             for role, email in summary.accounts:
                 print(f"           {role:<9} {email}")
         return 0

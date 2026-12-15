@@ -56,6 +56,9 @@ services:
       # X-Forwarded-For header is trusted for the real client address.
       FORWARDED_ALLOW_IPS: "*"
     volumes:
+      # /data is the image's data directory; naming it here stops Docker from
+      # creating a new anonymous volume on every `up`.
+      - backend-data:/data
       - media:/data/media
     depends_on:
       db:
@@ -78,6 +81,7 @@ services:
 
 volumes:
   pgdata:
+  backend-data:
   media:
   caddy-data:
   caddy-config:

@@ -45,7 +45,7 @@ docker compose up -d
 docker compose exec backend python -m app.db create-admin --email you@university.edu --name "Your Name"
 ```
 
-Open **http://localhost:8080** and sign in. The database schema is created on the first start.
+Open **<http://localhost:8080>** and sign in. The database schema is created on the first start.
 
 For a demonstration with fictional data, run `docker compose exec backend python -m app.db seed` instead of `create-admin`. It creates the demo accounts listed in [authentication.md](authentication.md#demo-accounts). Never seed a production installation.
 
@@ -77,6 +77,8 @@ To build the images from source instead of pulling them, run `docker compose up 
    ```
 
    Restore a dump with `docker compose exec -T db pg_restore -U unishield -d unishield --clean < file.dump`.
+
+   The stack keeps its data in four named volumes: `unishield_pgdata` (database), `unishield_media` (evidence images), `unishield_backend-data` (the backend's working directory; only holds a database if you point `UNISHIELD_DATABASE_URL` at SQLite) and `unishield_caddy-data` (HTTPS certificates). `docker compose down` keeps them; `docker compose down -v` deletes them.
 
 5. **PostgreSQL major upgrades.** The stack pins PostgreSQL 17. A newer major version cannot open an existing data volume, so upgrade deliberately: take a `pg_dump` (step 4), stop the stack, change the `db` image, remove the `unishield_pgdata` volume, start the stack and restore the dump.
 

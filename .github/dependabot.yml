@@ -21,6 +21,14 @@ updates:
       # Type definitions follow the Node.js major version the images run (22).
       - dependency-name: "@types/node"
         update-types: [version-update:semver-major]
+      # The lint toolchain bundled with Next.js 16 (eslint-config-next) does not
+      # support these majors yet: typescript-eslint 8 requires TypeScript < 6.1 and
+      # eslint-plugin-react crashes on ESLint 10. Remove these entries once
+      # eslint-config-next supports them.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
+      - dependency-name: eslint
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: github-actions
     directory: /
