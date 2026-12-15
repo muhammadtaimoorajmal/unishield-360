@@ -11,7 +11,8 @@ import { Card } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { DetailRow, PageHeader } from "@/components/ui/display";
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/feedback";
-import { Segmented } from "@/components/ui/segmented";
+import { type SegmentOption, Segmented } from "@/components/ui/segmented";
+import { type MessageKeys, useI18n } from "@/i18n";
 import { apiJson, errorMessage } from "@/lib/api";
 import { notifyEventsChanged } from "@/lib/events";
 import { formatDateTime, timeAgo } from "@/lib/format";
@@ -22,18 +23,27 @@ import { useApiQuery } from "@/lib/use-api";
 type StatusFilter = ViolationStatus | "all";
 type TypeFilter = ViolationType | "all";
 
-const STATUS_OPTIONS = [
-  { value: "pending", label: "Awaiting review" },
-  { value: "confirmed", label: "Confirmed" },
-  { value: "dismissed", label: "Dismissed" },
-  { value: "all", label: "All" },
-] as const;
+const STATUS_OPTIONS: { value: StatusFilter; label: MessageKeys }[] = [
+  { value: "pending", label: "labels.eventStatus.pending" },
+  { value: "confirmed", label: "labels.eventStatus.confirmed" },
+  { value: "dismissed", label: "labels.eventStatus.dismissed" },
+  { value: "all", label: "common.state.all" },
+];
 
-const TYPE_OPTIONS = [
-  { value: "all", label: "All types" },
-  { value: "proximity", label: "Gender mixing" },
-  { value: "uniform", label: "Uniform" },
-] as const;
+const TYPE_OPTIONS: { value: TypeFilter; label: MessageKeys }[] = [
+  { value: "all", label: "review.filters.allTypes" },
+  { value: "proximity", label: "labels.eventType.proximity" },
+  { value: "uniform", label: "labels.eventTypeShort.uniform" },
+];
+
+const TOAST: Record<ViolationStatus, MessageKeys> = {
+  confirmed: "review.toast.confirmed",
+  dismissed: "review.toast.dismissed",
+  pending: "review.toast.reopened",
+};
+
+/** Keeps a Latin ID in its own direction inside plain text (toasts) in Urdu. */
+const isolate = (text: string) => `\u2068${text}\u2069`;
 
 const PAGE_SIZE = 60;
 
@@ -45,6 +55,7 @@ function queryPath(status: StatusFilter, type: TypeFilter): string {
 }
 
 export function ReviewQueue() {
+  const { t, rich } = useI18n();
   const [status, setStatus] = useState<StatusFilter>("pending");
   const [type, setType] = useState<TypeFilter>("all");
   const [openId, setOpenId] = useState<number | null>(null);
@@ -52,6 +63,8 @@ export function ReviewQueue() {
   const events = useApiQuery<Violation[]>(queryPath(status, type), { refreshMs: 10_000 });
   const list = events.data ?? [];
   const open = list.find((event) => event.id === openId) ?? null;
+  const statusOptions: SegmentOption<StatusFilter>[] = STATUS_OPTIONS.map((o) => ({ value: o.value, label: t(o.label) }));
+  const typeOptions: SegmentOption<TypeFilter>[] = TYPE_OPTIONS.map((o) => ({ value: o.value, label: t(o.label) }));
 
   const review = async (event: Violation, next: ViolationStatus, { undoable = true } = {}) => {
     setBusyId(event.id);
@@ -66,18 +79,19 @@ export function ReviewQueue() {
       );
       notifyEventsChanged();
       if (openId === event.id && status !== "all" && next !== status) setOpenId(null);
-      const message =
-        next === "confirmed" ? "Event confirmed" : next === "dismissed" ? "Event dismissed" : "Event reopened";
-      toast.success(message, {
-        description: `${EVENT_TYPE[event.type].label} · ${event.camera_id}`,
+      toast.success(t(TOAST[next]), {
+        description: t("review.toast.summary", {
+          type: t(EVENT_TYPE[event.type].label),
+          camera: isolate(event.camera_id),
+        }),
         action:
           undoable && next !== "pending"
-            ? { label: "Undo", onClick: () => void review(updated, "pending", { undoable: false }) }
+            ? { label: t("common.actions.undo"), onClick: () => void review(updated, "pending", { undoable: false }) }
             : undefined,
       });
       if (!undoable) events.reload();
     } catch (error) {
-      toast.error("Could not update the event", { description: errorMessage(error) });
+      toast.error(t("review.toast.failed"), { description: errorMessage(error) });
     } finally {
       setBusyId(null);
     }
@@ -86,13 +100,19 @@ export function ReviewQueue() {
   return (
     <>
       <PageHeader
-        title="Review queue"
-        description="Every detection is a flag for a person to check, never an automatic penalty. Confirm what the evidence shows, or dismiss it."
+        title={t("review.header.title")}
+        description={t("review.header.description")}
       />
 
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <Segmented label="Status" value={status} onChange={setStatus} options={STATUS_OPTIONS} />
-        <Segmented label="Policy" value={type} onChange={setType} options={TYPE_OPTIONS} size="sm" />
+        <Segmented label={t("review.filters.status")} value={status} onChange={setStatus} options={statusOptions} />
+        <Segmented
+          label={t("review.filters.policy")}
+          value={type}
+          onChange={setType}
+          options={typeOptions}
+          size="sm"
+        />
       </div>
 
       {events.error && !events.data ? (
@@ -106,12 +126,8 @@ export function ReviewQueue() {
       ) : list.length === 0 ? (
         <EmptyState
           icon={<ShieldCheck />}
-          title={status === "pending" ? "Nothing awaiting review" : "No events here"}
-          description={
-            status === "pending"
-              ? "New detections appear here automatically as cameras report them."
-              : "Try another status or policy filter."
-          }
+          title={t(status === "pending" ? "review.empty.pendingTitle" : "review.empty.otherTitle")}
+          description={t(status === "pending" ? "review.empty.pendingText" : "review.empty.otherText")}
         />
       ) : (
         <>
@@ -128,7 +144,7 @@ export function ReviewQueue() {
           </div>
           {list.length === PAGE_SIZE && (
             <p className="mt-6 text-center text-xs text-muted-foreground">
-              Showing the newest {PAGE_SIZE} events. Review these to see older ones.
+              {t("review.showingNewest", { count: PAGE_SIZE })}
             </p>
           )}
         </>
@@ -138,8 +154,15 @@ export function ReviewQueue() {
         open={open !== null}
         onClose={() => setOpenId(null)}
         size="xl"
-        title={open ? EVENT_TYPE[open.type].label : ""}
-        description={open ? `${open.camera_id} · ${formatDateTime(open.timestamp)}` : undefined}
+        title={open ? t(EVENT_TYPE[open.type].label) : ""}
+        description={
+          open
+            ? rich("review.detail.subtitle", {
+                camera: <bdi>{open.camera_id}</bdi>,
+                time: formatDateTime(open.timestamp),
+              })
+            : undefined
+        }
         footer={
           open && (
             <ReviewActions
@@ -154,20 +177,24 @@ export function ReviewQueue() {
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_260px]">
             <EvidenceImage
               url={open.snapshot_url}
-              alt={`Evidence for ${EVENT_TYPE[open.type].label.toLowerCase()} event ${open.id}`}
+              alt={t(`review.evidenceAlt.${open.type}`, { id: String(open.id) })}
               className="aspect-video w-full rounded-lg object-contain"
             />
             <dl className="divide-y divide-border">
-              <DetailRow label="Status">
-                <Badge tone={EVENT_STATUS[open.status].tone}>{EVENT_STATUS[open.status].label}</Badge>
+              <DetailRow label={t("review.detail.status")}>
+                <Badge tone={EVENT_STATUS[open.status].tone}>{t(EVENT_STATUS[open.status].label)}</Badge>
               </DetailRow>
-              <DetailRow label="Confidence">{confidenceLabel(open.confidence_score)}</DetailRow>
-              <DetailRow label="Camera">{open.camera_id}</DetailRow>
-              <DetailRow label="Detected">{formatDateTime(open.timestamp)}</DetailRow>
-              {open.reviewed_at && <DetailRow label="Reviewed">{formatDateTime(open.reviewed_at)}</DetailRow>}
+              <DetailRow label={t("review.detail.confidence")}>{confidenceLabel(open.confidence_score)}</DetailRow>
+              <DetailRow label={t("review.detail.camera")}>
+                <bdi>{open.camera_id}</bdi>
+              </DetailRow>
+              <DetailRow label={t("review.detail.detected")}>{formatDateTime(open.timestamp)}</DetailRow>
+              {open.reviewed_at && (
+                <DetailRow label={t("review.detail.reviewed")}>{formatDateTime(open.reviewed_at)}</DetailRow>
+              )}
               <div className="py-2 text-sm">
-                <dt className="text-muted-foreground">Details</dt>
-                <dd className="mt-1">{open.details ?? "No details recorded"}</dd>
+                <dt className="text-muted-foreground">{t("review.detail.details")}</dt>
+                <dd className="mt-1">{open.details ?? t("review.detail.noDetails")}</dd>
               </div>
             </dl>
           </div>
@@ -186,11 +213,12 @@ function ReviewActions({
   busy: boolean;
   onReview: (next: ViolationStatus) => void;
 }) {
+  const { t } = useI18n();
   if (event.status !== "pending") {
     return (
       <Button variant="secondary" size="sm" onClick={() => onReview("pending")} loading={busy}>
-        <RotateCcw />
-        Reopen
+        <RotateCcw className="rtl:-scale-x-100" />
+        {t("review.actions.reopen")}
       </Button>
     );
   }
@@ -198,11 +226,11 @@ function ReviewActions({
     <>
       <Button variant="secondary" size="sm" onClick={() => onReview("dismissed")} disabled={busy}>
         <Ban />
-        Dismiss
+        {t("review.actions.dismiss")}
       </Button>
       <Button variant="primary" size="sm" onClick={() => onReview("confirmed")} loading={busy}>
         <Check />
-        Confirm
+        {t("common.actions.confirm")}
       </Button>
     </>
   );
@@ -219,6 +247,7 @@ function EventCard({
   onOpen: () => void;
   onReview: (next: ViolationStatus) => void;
 }) {
+  const { t } = useI18n();
   const type = EVENT_TYPE[event.type];
   const status = EVENT_STATUS[event.status];
   return (
@@ -227,35 +256,35 @@ function EventCard({
         type="button"
         onClick={onOpen}
         className="relative block aspect-[4/3] w-full overflow-hidden bg-surface-sunken"
-        aria-label={`Open evidence for event ${event.id}`}
+        aria-label={t("review.card.openEvidence", { id: String(event.id) })}
       >
         <EvidenceImage
           url={event.snapshot_url}
           alt=""
           className="size-full transition-transform duration-300 group-hover:scale-[1.02]"
         />
-        <span className="absolute top-2.5 left-2.5">
+        <span className="absolute start-2.5 top-2.5">
           <Badge tone={type.tone} className="bg-surface/90 shadow-card backdrop-blur" dot>
-            {type.label}
+            {t(type.label)}
           </Badge>
         </span>
-        <span className="absolute right-2.5 bottom-2.5 grid size-7 place-items-center rounded-md bg-black/55 text-white opacity-0 transition-opacity group-hover:opacity-100">
+        <span className="absolute end-2.5 bottom-2.5 grid size-7 place-items-center rounded-md bg-black/55 text-white opacity-0 transition-opacity group-hover:opacity-100">
           <Maximize2 className="size-3.5" aria-hidden="true" />
         </span>
       </button>
 
       <div className="flex flex-1 flex-col gap-3 p-4">
-        <p className="line-clamp-2 min-h-10 text-sm">{event.details ?? "No details recorded"}</p>
+        <p className="line-clamp-2 min-h-10 text-sm">{event.details ?? t("review.detail.noDetails")}</p>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1.5">
             <Camera className="size-3.5" aria-hidden="true" />
-            {event.camera_id}
+            <bdi>{event.camera_id}</bdi>
           </span>
           <time dateTime={event.timestamp} title={formatDateTime(event.timestamp)} className="inline-flex items-center gap-1.5">
             <Clock className="size-3.5" aria-hidden="true" />
             {timeAgo(event.timestamp)}
           </time>
-          <span className="inline-flex items-center gap-1.5" title="Detector confidence">
+          <span className="inline-flex items-center gap-1.5" title={t("review.card.detectorConfidence")}>
             <Gauge className="size-3.5" aria-hidden="true" />
             {confidenceLabel(event.confidence_score)}
           </span>
@@ -267,19 +296,19 @@ function EventCard({
           <>
             <Button variant="ghost" size="sm" onClick={() => onReview("dismissed")} disabled={busy}>
               <Ban />
-              Dismiss
+              {t("review.actions.dismiss")}
             </Button>
             <Button variant="primary" size="sm" onClick={() => onReview("confirmed")} loading={busy}>
               <Check />
-              Confirm
+              {t("common.actions.confirm")}
             </Button>
           </>
         ) : (
           <>
-            <Badge tone={status.tone}>{status.label}</Badge>
+            <Badge tone={status.tone}>{t(status.label)}</Badge>
             <Button variant="ghost" size="sm" onClick={() => onReview("pending")} loading={busy}>
-              <RotateCcw />
-              Reopen
+              <RotateCcw className="rtl:-scale-x-100" />
+              {t("review.actions.reopen")}
             </Button>
           </>
         )}

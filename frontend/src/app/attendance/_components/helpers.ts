@@ -1,17 +1,32 @@
+import { type MessageKeys, intlLocale } from "@/i18n";
 import type { ClassSession, Course, CourseType, GenderAllocation, ScheduleSlot } from "@/lib/types";
 
+/** Weekday values the API expects (always English); only their display is translated. */
 export const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const;
 
-export const COURSE_TYPE_LABEL: Record<CourseType, string> = {
-  theory: "Theory",
-  lab: "Lab",
-  combined: "Theory + Lab",
+export type Weekday = (typeof WEEKDAYS)[number];
+
+export const WEEKDAY_LABEL: Record<Weekday, MessageKeys> = {
+  Monday: "attendance.weekdays.monday",
+  Tuesday: "attendance.weekdays.tuesday",
+  Wednesday: "attendance.weekdays.wednesday",
+  Thursday: "attendance.weekdays.thursday",
+  Friday: "attendance.weekdays.friday",
+  Saturday: "attendance.weekdays.saturday",
+  Sunday: "attendance.weekdays.sunday",
 };
 
-export const GENDER_ALLOCATION_LABEL: Record<GenderAllocation, string> = {
-  mixed: "Mixed",
-  male: "Male only",
-  female: "Female only",
+/** Message keys of course types (also used for session types: "theory" and "lab"). */
+export const COURSE_TYPE_LABEL: Record<CourseType, MessageKeys> = {
+  theory: "attendance.courseType.theory",
+  lab: "attendance.courseType.lab",
+  combined: "attendance.courseType.combined",
+};
+
+export const GENDER_ALLOCATION_LABEL: Record<GenderAllocation, MessageKeys> = {
+  mixed: "attendance.genderAllocation.mixed",
+  male: "attendance.genderAllocation.male",
+  female: "attendance.genderAllocation.female",
 };
 
 export const ATTENDANCE_API = "/api/v1/attendance_module";
@@ -31,7 +46,7 @@ export function semesterEnd(start: string, weeks: number): Date | null {
 }
 
 export function formatLongDay(date: Date): string {
-  return date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+  return date.toLocaleDateString(intlLocale(), { weekday: "short", month: "short", day: "numeric", year: "numeric" });
 }
 
 /** Sessions grouped by teaching week (week 1 is the week the semester starts in). */
@@ -52,11 +67,11 @@ export function groupByWeek(course: Course, sessions: ClassSession[]): { week: n
 }
 
 /** Course code of each eligibility component: combined courses report "-T" and "-L" separately. */
-export function componentCodes(course: Course): { label: string; code: string; section: "theory" | "lab" | null }[] {
+export function componentCodes(course: Course): { label: MessageKeys; code: string; section: "theory" | "lab" | null }[] {
   if (course.type === "combined") {
     return [
-      { label: "Theory", code: `${course.course_code}-T`, section: "theory" },
-      { label: "Lab", code: `${course.course_code}-L`, section: "lab" },
+      { label: COURSE_TYPE_LABEL.theory, code: `${course.course_code}-T`, section: "theory" },
+      { label: COURSE_TYPE_LABEL.lab, code: `${course.course_code}-L`, section: "lab" },
     ];
   }
   return [{ label: COURSE_TYPE_LABEL[course.type], code: course.course_code, section: null }];

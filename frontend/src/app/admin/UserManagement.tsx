@@ -13,7 +13,8 @@ import { Avatar, PageHeader } from "@/components/ui/display";
 import { Callout, EmptyState, ErrorState, Skeleton } from "@/components/ui/feedback";
 import { Field, Input, Select } from "@/components/ui/form";
 import { Segmented } from "@/components/ui/segmented";
-import { ADMIN, ROLE_LABELS, assignableRoles, canManageRole } from "@/lib/access";
+import { useI18n } from "@/i18n";
+import { ADMIN, assignableRoles, canManageRole, roleLabel } from "@/lib/access";
 import { type Role, apiJson, errorMessage } from "@/lib/api";
 import { timeAgo } from "@/lib/format";
 import type { Gender, User } from "@/lib/types";
@@ -34,14 +35,13 @@ const ROLE_TONE: Record<Role, BadgeTone> = {
   student: "neutral",
 };
 
-const LOCKED_HINT = "Only the platform owner can change administrator and owner accounts.";
-
 function matchesRole(user: User, filter: RoleFilter): boolean {
   if (filter === "all") return true;
   return filter === "admins" ? ADMIN.includes(user.role) : user.role === filter;
 }
 
 export function UserManagement() {
+  const { t, rich } = useI18n();
   const me = useCurrentUser();
   const users = useApiQuery<User[]>("/api/v1/users?limit=500");
   const [view, setView] = useState<View>("accounts");
@@ -70,30 +70,28 @@ export function UserManagement() {
   return (
     <>
       <PageHeader
-        title="Users & access"
+        title={t("users.title")}
         description={
-          me.role === "owner"
-            ? "Every account on the platform. As the platform owner you can grant and withdraw administrator access; administrators manage faculty, security officers and students."
-            : "Accounts and roles. Faculty run attendance, security officers review camera events, and students see only their own attendance."
+          me.role === "owner" ? t("users.descriptionOwner") : t("users.descriptionAdmin")
         }
         actions={
           view === "accounts" && (
             <Button onClick={() => setEditor({ open: true, user: null })}>
               <Plus />
-              New user
+              {t("users.newUser")}
             </Button>
           )
         }
       />
 
       <Segmented
-        label="View"
+        label={t("users.view.label")}
         className="mb-5"
         value={view}
         onChange={setView}
         options={[
-          { value: "accounts", label: "Accounts", icon: <Users /> },
-          { value: "log", label: "Access log", icon: <History /> },
+          { value: "accounts", label: t("users.view.accounts"), icon: <Users /> },
+          { value: "log", label: t("users.view.log"), icon: <History /> },
         ]}
       />
 
@@ -103,26 +101,26 @@ export function UserManagement() {
         <>
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             <Segmented
-              label="Role"
+              label={t("users.roleFilter.label")}
               value={role}
               onChange={setRole}
               options={[
-                { value: "all", label: "Everyone", count: all.length },
-                { value: "admins", label: "Administrators", count: count("admins") },
-                { value: "faculty", label: "Faculty", count: count("faculty") },
-                { value: "security", label: "Security", count: count("security") },
-                { value: "student", label: "Students", count: count("student") },
+                { value: "all", label: t("users.roleFilter.everyone"), count: all.length },
+                { value: "admins", label: t("users.roleFilter.admins"), count: count("admins") },
+                { value: "faculty", label: t("users.roleFilter.faculty"), count: count("faculty") },
+                { value: "security", label: t("users.roleFilter.security"), count: count("security") },
+                { value: "student", label: t("users.roleFilter.students"), count: count("student") },
               ]}
             />
             <div className="relative w-full sm:w-72">
-              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
               <Input
                 type="search"
-                aria-label="Search users"
-                placeholder="Search name, email or roll no."
+                aria-label={t("users.search.label")}
+                placeholder={t("users.search.placeholder")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="pl-9"
+                className="ps-9"
               />
             </div>
           </div>
@@ -137,18 +135,23 @@ export function UserManagement() {
                 ))}
               </div>
             ) : visible.length === 0 ? (
-              <EmptyState className="m-5" icon={<Users />} title="No matching users" description="Try another role or search." />
+              <EmptyState
+                className="m-5"
+                icon={<Users />}
+                title={t("users.empty.title")}
+                description={t("users.empty.description")}
+              />
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[760px] text-sm">
                   <thead>
-                    <tr className="border-b border-border bg-surface-muted/60 text-left text-xs text-muted-foreground">
-                      <th scope="col" className="px-5 py-2.5 font-medium">User</th>
-                      <th scope="col" className="px-3 py-2.5 font-medium">Role</th>
-                      <th scope="col" className="px-3 py-2.5 font-medium">Sign-in</th>
-                      <th scope="col" className="px-3 py-2.5 font-medium">Last active</th>
-                      <th scope="col" className="px-5 py-2.5 text-right font-medium">
-                        <span className="sr-only">Actions</span>
+                    <tr className="border-b border-border bg-surface-muted/60 text-start text-xs text-muted-foreground">
+                      <th scope="col" className="px-5 py-2.5 font-medium">{t("users.table.user")}</th>
+                      <th scope="col" className="px-3 py-2.5 font-medium">{t("users.table.role")}</th>
+                      <th scope="col" className="px-3 py-2.5 font-medium">{t("users.table.signIn")}</th>
+                      <th scope="col" className="px-3 py-2.5 font-medium">{t("users.table.lastActive")}</th>
+                      <th scope="col" className="px-5 py-2.5 text-end font-medium">
+                        <span className="sr-only">{t("users.table.actions")}</span>
                       </th>
                     </tr>
                   </thead>
@@ -161,47 +164,57 @@ export function UserManagement() {
                             <div className="min-w-0">
                               <p className="truncate font-medium">
                                 {user.name}
-                                {user.id === me.id && <span className="ml-1.5 text-xs font-normal text-muted-foreground">(you)</span>}
+                                {user.id === me.id && <span className="ms-1.5 text-xs font-normal text-muted-foreground">{t("users.table.you")}</span>}
                               </p>
                               <p className="truncate text-xs text-muted-foreground">
-                                {user.email ?? (user.student_roll_no ? <span className="font-mono">{user.student_roll_no}</span> : "No email")}
+                                {user.email ? (
+                                  <bdi>{user.email}</bdi>
+                                ) : user.student_roll_no ? (
+                                  <bdi className="font-mono">{user.student_roll_no}</bdi>
+                                ) : (
+                                  t("users.table.noEmail")
+                                )}
                               </p>
                             </div>
                           </div>
                         </td>
                         <td className="px-3 py-2.5">
-                          <Badge tone={ROLE_TONE[user.role]}>{ROLE_LABELS[user.role]}</Badge>
+                          <Badge tone={ROLE_TONE[user.role]}>{t(roleLabel(user.role))}</Badge>
                         </td>
                         <td className="px-3 py-2.5">
                           {!user.is_active ? (
-                            <Badge tone="danger" dot>Deactivated</Badge>
+                            <Badge tone="danger" dot>
+                              {t("users.status.deactivated")}
+                            </Badge>
                           ) : user.can_sign_in ? (
-                            <Badge tone="success" dot>Enabled</Badge>
+                            <Badge tone="success" dot>
+                              {t("users.status.enabled")}
+                            </Badge>
                           ) : (
-                            <Badge>No password</Badge>
+                            <Badge>{t("users.status.noPassword")}</Badge>
                           )}
                         </td>
                         <td className="px-3 py-2.5 text-muted-foreground">
                           {user.last_login_at ? (
                             <time dateTime={user.last_login_at}>{timeAgo(user.last_login_at)}</time>
                           ) : (
-                            "Never"
+                            t("common.state.never")
                           )}
                         </td>
-                        <td className="px-5 py-2.5 text-right">
+                        <td className="px-5 py-2.5 text-end">
                           {canEdit(user) ? (
                             <Button variant="ghost" size="sm" onClick={() => setEditor({ open: true, user })}>
                               <Pencil />
-                              Edit
+                              {t("common.actions.edit")}
                             </Button>
                           ) : (
                             <span
                               className="inline-flex items-center gap-1.5 px-2 text-xs text-muted-foreground"
-                              title={LOCKED_HINT}
+                              title={t("users.locked.hint")}
                             >
                               <Lock className="size-3.5" aria-hidden="true" />
-                              <span className="sr-only">{LOCKED_HINT}</span>
-                              Owner only
+                              <span className="sr-only">{t("users.locked.hint")}</span>
+                              {t("users.locked.label")}
                             </span>
                           )}
                         </td>
@@ -218,11 +231,9 @@ export function UserManagement() {
       <Dialog
         open={editor.open}
         onClose={() => setEditor({ open: false, user: null })}
-        title={editor.user ? `Edit ${editor.user.name}` : "New user"}
+        title={editor.user ? rich("users.editor.editTitle", { name: <bdi>{editor.user.name}</bdi> }) : t("users.editor.newTitle")}
         description={
-          editor.user
-            ? "Changing the role, deactivating or resetting the password signs the user out everywhere."
-            : "Give an email and a password to let the user sign in."
+          editor.user ? t("users.editor.editDescription") : t("users.editor.newDescription")
         }
       >
         {editor.open && (
@@ -267,6 +278,7 @@ function UserForm({
   onCancel: () => void;
   onSaved: (user: User) => void;
 }) {
+  const { t } = useI18n();
   const [form, setForm] = useState<FormState>({
     name: user?.name ?? "",
     email: user?.email ?? "",
@@ -306,7 +318,7 @@ function UserForm({
         method: user ? "PATCH" : "POST",
         body: JSON.stringify(body),
       });
-      toast.success(user ? "User updated" : "User created", { description: saved.name });
+      toast.success(user ? t("users.toast.updated") : t("users.toast.created"), { description: saved.name });
       onSaved(saved);
     } catch (err) {
       setError(errorMessage(err));
@@ -318,52 +330,52 @@ function UserForm({
     <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
       {error && <Callout tone="danger">{error}</Callout>}
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Full name" className="sm:col-span-2">
+        <Field label={t("users.form.fullName")} className="sm:col-span-2">
           <Input required value={form.name} onChange={(e) => set("name", e.target.value)} />
         </Field>
-        <Field label="Email" aside="Needed to sign in">
-          <Input type="email" autoComplete="off" value={form.email} onChange={(e) => set("email", e.target.value)} />
+        <Field label={t("users.form.email")} aside={t("users.form.emailAside")}>
+          <Input type="email" dir="ltr" autoComplete="off" value={form.email} onChange={(e) => set("email", e.target.value)} />
         </Field>
         <Field
-          label="Role"
+          label={t("users.form.role")}
           hint={
             isSelf
-              ? "You cannot change your own role."
+              ? t("users.form.roleHint.self")
               : form.role === "owner"
-                ? "Platform owners have full control, including over administrators."
+                ? t("users.form.roleHint.owner")
                 : form.role === "admin"
-                  ? "Administrators manage everything except owner and administrator accounts."
+                  ? t("users.form.roleHint.admin")
                   : undefined
           }
         >
           <Select value={form.role} onChange={(e) => set("role", e.target.value as Role)} disabled={isSelf}>
             {(roles.includes(form.role) ? roles : [form.role, ...roles]).map((value) => (
               <option key={value} value={value}>
-                {ROLE_LABELS[value]}
+                {t(roleLabel(value))}
               </option>
             ))}
           </Select>
         </Field>
-        <Field label="Gender">
+        <Field label={t("users.form.gender")}>
           <Select value={form.gender} onChange={(e) => set("gender", e.target.value as Gender | "")}>
-            <option value="">Not recorded</option>
-            <option value="male">Male</option>
-            <option value="female">Female</option>
+            <option value="">{t("users.form.genderNotRecorded")}</option>
+            <option value="male">{t("common.gender.male")}</option>
+            <option value="female">{t("common.gender.female")}</option>
           </Select>
         </Field>
-        <Field label="Department" aside="Optional">
+        <Field label={t("users.form.department")} aside={t("common.state.optional")}>
           <Input value={form.department} onChange={(e) => set("department", e.target.value)} />
         </Field>
         {form.role === "student" && (
           <>
-            <Field label="Roll number">
-              <Input className="font-mono" value={form.student_roll_no} onChange={(e) => set("student_roll_no", e.target.value)} />
+            <Field label={t("users.form.rollNo")}>
+              <Input className="font-mono" dir="ltr" value={form.student_roll_no} onChange={(e) => set("student_roll_no", e.target.value)} />
             </Field>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Semester" aside="Optional">
+              <Field label={t("users.form.semester")} aside={t("common.state.optional")}>
                 <Input value={form.semester} onChange={(e) => set("semester", e.target.value)} />
               </Field>
-              <Field label="Section" aside="Optional">
+              <Field label={t("users.form.section")} aside={t("common.state.optional")}>
                 <Input value={form.section} onChange={(e) => set("section", e.target.value)} />
               </Field>
             </div>
@@ -374,15 +386,16 @@ function UserForm({
       <div className="rounded-lg border border-border p-4">
         <p className="flex items-center gap-2 text-sm font-medium">
           <KeyRound className="size-4 text-muted-foreground" aria-hidden="true" />
-          {user ? "Reset password" : "Password"}
+          {user ? t("users.form.resetPassword") : t("users.form.password")}
         </p>
         <p className="mt-0.5 mb-3 text-xs text-muted-foreground">
-          At least 10 characters. {user ? "Leave empty to keep the current password." : "Leave empty to create a record without sign-in."}
+          {user ? t("users.form.passwordHintEdit") : t("users.form.passwordHintNew")}
         </p>
         <Input
           type="password"
+          dir="ltr"
           autoComplete="new-password"
-          aria-label={user ? "New password" : "Password"}
+          aria-label={user ? t("users.form.newPassword") : t("users.form.password")}
           value={form.password}
           onChange={(e) => set("password", e.target.value)}
         />
@@ -400,10 +413,10 @@ function UserForm({
           <span>
             <span className="flex items-center gap-2 text-sm font-medium">
               <ShieldCheck className="size-4 text-muted-foreground" aria-hidden="true" />
-              Account active
+              {t("users.form.accountActive")}
             </span>
             <span className="mt-0.5 block text-xs text-muted-foreground">
-              {isSelf ? "You cannot deactivate your own account." : "Deactivated users cannot sign in; their records are kept."}
+              {isSelf ? t("users.form.activeHintSelf") : t("users.form.activeHint")}
             </span>
           </span>
         </label>
@@ -411,10 +424,10 @@ function UserForm({
 
       <DialogFormFooter>
         <Button variant="secondary" onClick={onCancel} disabled={saving}>
-          Cancel
+          {t("common.actions.cancel")}
         </Button>
         <Button type="submit" loading={saving}>
-          {user ? "Save changes" : "Create user"}
+          {user ? t("common.actions.saveChanges") : t("users.form.createUser")}
         </Button>
       </DialogFormFooter>
     </form>

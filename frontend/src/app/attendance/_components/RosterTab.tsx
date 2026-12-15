@@ -11,19 +11,25 @@ import { useConfirm } from "@/components/ui/dialog";
 import { Avatar } from "@/components/ui/display";
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/feedback";
 import { Field, Input, Select } from "@/components/ui/form";
+import { type MessageKeys, useI18n } from "@/i18n";
 import { apiFetch, apiJson, errorMessage } from "@/lib/api";
 import type { Course, EnrollmentType, User } from "@/lib/types";
 
-import { ATTENDANCE_API } from "./helpers";
+import { ATTENDANCE_API, COURSE_TYPE_LABEL } from "./helpers";
 
 type Props = {
   course: Course;
   roster: { students?: User[]; error: string | null; loading: boolean; reload: () => void };
 };
 
-const SECTION_LABEL: Record<EnrollmentType, string> = { both: "Theory + Lab", theory: "Theory", lab: "Lab" };
+const SECTION_LABEL: Record<EnrollmentType, MessageKeys> = {
+  both: COURSE_TYPE_LABEL.combined,
+  theory: COURSE_TYPE_LABEL.theory,
+  lab: COURSE_TYPE_LABEL.lab,
+};
 
 export function RosterTab({ course, roster }: Props) {
+  const { t, rich } = useI18n();
   const [form, setForm] = useState({ name: "", roll_no: "", enrollment_type: "both" as EnrollmentType });
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState("");
@@ -51,13 +57,13 @@ export function RosterTab({ course, roster }: Props) {
           enrollment_type: combined ? form.enrollment_type : "both",
         }),
       });
-      toast.success(`${form.name.trim()} enrolled`, {
-        description: "Added to the registers of every upcoming class.",
+      toast.success(t("attendance.roster.enrolled", { name: form.name.trim() }), {
+        description: t("attendance.roster.enrolledDescription"),
       });
       setForm({ name: "", roll_no: "", enrollment_type: "both" });
       roster.reload();
     } catch (error) {
-      toast.error("Could not enroll the student", { description: errorMessage(error) });
+      toast.error(t("attendance.roster.enrollFailed"), { description: errorMessage(error) });
     } finally {
       setSaving(false);
     }
@@ -65,34 +71,39 @@ export function RosterTab({ course, roster }: Props) {
 
   const remove = async (student: User) => {
     const ok = await confirm({
-      title: `Remove ${student.name}?`,
-      description: "They leave the roster and their attendance records for this course are deleted.",
-      confirmLabel: "Remove student",
+      title: rich("attendance.roster.removeTitle", { name: <bdi>{student.name}</bdi> }),
+      description: t("attendance.roster.removeDescription"),
+      confirmLabel: t("attendance.roster.removeConfirm"),
       tone: "danger",
     });
     if (!ok) return;
     try {
       const response = await apiFetch(`${ATTENDANCE_API}/enrollments/${course.id}/${student.id}`, { method: "DELETE" });
-      if (!response.ok) throw new Error(`The server answered ${response.status}`);
-      toast.success(`${student.name} removed from ${course.course_code}`);
+      if (!response.ok) throw new Error(t("common.errors.requestFailed", { status: String(response.status) }));
+      toast.success(t("attendance.roster.removed", { name: student.name, code: course.course_code }));
       roster.reload();
     } catch (error) {
-      toast.error("Could not remove the student", { description: errorMessage(error) });
+      toast.error(t("attendance.roster.removeFailed"), { description: errorMessage(error) });
     }
   };
 
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-[340px_minmax(0,1fr)]">
       <Card className="self-start">
-        <CardHeader title="Enroll a student" description="Creates the student if the roll number is new." icon={<UserPlus />} />
+        <CardHeader
+          title={t("attendance.roster.enrollTitle")}
+          description={t("attendance.roster.enrollDescription")}
+          icon={<UserPlus />}
+        />
         <CardBody>
           <form onSubmit={(event) => void enroll(event)} className="flex flex-col gap-4">
-            <Field label="Full name">
-              <Input required placeholder="Ayesha Khan" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            <Field label={t("attendance.roster.fullName")}>
+              <Input required placeholder={t("attendance.roster.fullNamePlaceholder")} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
             </Field>
-            <Field label="Roll number">
+            <Field label={t("attendance.roster.rollNumber")}>
               <Input
                 required
+                dir="ltr"
                 placeholder="FA26-BSE-001"
                 value={form.roll_no}
                 onChange={(e) => setForm({ ...form, roll_no: e.target.value })}
@@ -100,19 +111,19 @@ export function RosterTab({ course, roster }: Props) {
               />
             </Field>
             {combined && (
-              <Field label="Sections">
+              <Field label={t("attendance.roster.sections")}>
                 <Select
                   value={form.enrollment_type}
                   onChange={(e) => setForm({ ...form, enrollment_type: e.target.value as EnrollmentType })}
                 >
-                  <option value="both">Theory + Lab</option>
-                  <option value="theory">Theory only</option>
-                  <option value="lab">Lab only</option>
+                  <option value="both">{t("attendance.courseType.combined")}</option>
+                  <option value="theory">{t("attendance.roster.theoryOnly")}</option>
+                  <option value="lab">{t("attendance.roster.labOnly")}</option>
                 </Select>
               </Field>
             )}
             <Button type="submit" loading={saving} className="mt-1">
-              Enroll student
+              {t("attendance.roster.enrollButton")}
             </Button>
           </form>
         </CardBody>
@@ -120,20 +131,24 @@ export function RosterTab({ course, roster }: Props) {
 
       <Card>
         <CardHeader
-          title="Roster"
-          description={roster.students ? `${roster.students.length} enrolled` : "Loading…"}
+          title={t("attendance.roster.title")}
+          description={
+            roster.students
+              ? t("attendance.roster.enrolledCount", { count: roster.students.length })
+              : t("common.state.loadingMore")
+          }
           icon={<UsersRound />}
           actions={
             (roster.students?.length ?? 0) > 5 && (
               <div className="relative w-56">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                <Search className="pointer-events-none absolute top-1/2 start-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
                 <Input
                   type="search"
-                  aria-label="Search roster"
-                  placeholder="Search name or roll no."
+                  aria-label={t("attendance.roster.searchLabel")}
+                  placeholder={t("attendance.course.searchStudentsPlaceholder")}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="h-8 pl-8 text-[13px]"
+                  className="h-8 ps-8 text-[13px]"
                 />
               </div>
             )
@@ -152,8 +167,8 @@ export function RosterTab({ course, roster }: Props) {
             <EmptyState
               className="mx-3 mb-3"
               icon={<UsersRound />}
-              title={search ? "No matching students" : "No students enrolled yet"}
-              description={search ? undefined : "Enroll students to add them to every class register."}
+              title={search ? t("attendance.roster.noMatchTitle") : t("attendance.roster.emptyTitle")}
+              description={search ? undefined : t("attendance.roster.emptyDescription")}
             />
           ) : (
             <ul className="divide-y divide-border">
@@ -162,14 +177,16 @@ export function RosterTab({ course, roster }: Props) {
                   <Avatar name={student.name} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{student.name}</p>
-                    <p className="truncate font-mono text-xs text-muted-foreground">{student.student_roll_no ?? "—"}</p>
+                    <p className="truncate font-mono text-xs text-muted-foreground">
+                      <bdi>{student.student_roll_no ?? "—"}</bdi>
+                    </p>
                   </div>
-                  {combined && <Badge>{SECTION_LABEL[student.enrollment_type ?? "both"]}</Badge>}
+                  {combined && <Badge>{t(SECTION_LABEL[student.enrollment_type ?? "both"])}</Badge>}
                   <Button
                     variant="ghost"
                     size="icon-sm"
                     onClick={() => void remove(student)}
-                    aria-label={`Remove ${student.name}`}
+                    aria-label={t("attendance.roster.removeLabel", { name: student.name })}
                     className="opacity-60 group-hover:opacity-100 hover:text-danger"
                   >
                     <Trash />

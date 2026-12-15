@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import type { MessageKeys } from "@/i18n";
 import { apiJson, errorMessage } from "@/lib/api";
 import type { Course, CourseAttendanceSummary, StudentSummary, User } from "@/lib/types";
 
@@ -9,8 +10,8 @@ import { ATTENDANCE_API, componentCodes } from "./helpers";
 
 export type EligibilityRow = {
   student: User;
-  /** "Theory", "Lab" or the course type, for combined courses. */
-  component: string;
+  /** Message key of the component: "Theory" or "Lab" for combined courses, else the course type. */
+  component: MessageKeys;
   section: "theory" | "lab" | null;
   summary: CourseAttendanceSummary;
 };

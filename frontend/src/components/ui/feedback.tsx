@@ -1,16 +1,20 @@
+"use client";
+
 import { TriangleExclamationPoint, LoaderCircle, RotateCw } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
+import { useI18n } from "@/i18n";
 import { cn } from "@/lib/cn";
 
 import { Button } from "./button";
 
-export function Spinner({ className, label = "Loading" }: { className?: string; label?: string }) {
+export function Spinner({ className, label }: { className?: string; label?: string }) {
+  const { t } = useI18n();
   return (
     <LoaderCircle
       className={cn("size-5 animate-spin text-muted-foreground", className)}
       role="status"
-      aria-label={label}
+      aria-label={label ?? t("common.state.loading")}
     />
   );
 }
@@ -60,6 +64,7 @@ export function EmptyState({ icon, title, description, action, className }: Empt
 type ErrorStateProps = { message: string; onRetry?: () => void; className?: string };
 
 export function ErrorState({ message, onRetry, className }: ErrorStateProps) {
+  const { t } = useI18n();
   return (
     <div
       role="alert"
@@ -73,7 +78,7 @@ export function ErrorState({ message, onRetry, className }: ErrorStateProps) {
       {onRetry && (
         <Button variant="secondary" size="sm" onClick={onRetry}>
           <RotateCw />
-          Try again
+          {t("common.actions.tryAgain")}
         </Button>
       )}
     </div>

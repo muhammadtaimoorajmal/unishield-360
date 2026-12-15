@@ -1,3 +1,4 @@
+import type { MessageKeys } from "@/i18n";
 import type { Role } from "@/lib/api";
 
 export const EVERYONE: readonly Role[] = ["owner", "admin", "faculty", "security", "student"];
@@ -18,13 +19,10 @@ export const ROUTE_ROLES: Record<string, readonly Role[]> = {
   "/admin": ADMIN,
 };
 
-export const ROLE_LABELS: Record<Role, string> = {
-  owner: "Platform owner",
-  admin: "Administrator",
-  faculty: "Faculty",
-  security: "Security Officer",
-  student: "Student",
-};
+/** Message key of a role's name, e.g. `t(roleLabel("admin"))`. */
+export function roleLabel(role: Role): MessageKeys {
+  return `common.roles.${role}`;
+}
 
 function routePrefix(pathname: string): string | undefined {
   return Object.keys(ROUTE_ROLES).find(

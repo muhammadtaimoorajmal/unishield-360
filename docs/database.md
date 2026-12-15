@@ -27,6 +27,7 @@ erDiagram
         string password_hash "Argon2id, NULL = cannot sign in"
         bool is_active
         datetime last_login_at "UTC"
+        enum locale "en | ur (interface language)"
         string student_roll_no UK
         string department
         string semester
@@ -141,6 +142,7 @@ All timestamps are stored as UTC (naive `TIMESTAMP` columns, one convention on e
 | `0002` schema constraints | Cleans legacy data, then adds the constraints, indexes and foreign-key rules above. Renames `users.enrollment_date` to `created_at` |
 | `0003` authentication | Sign-in fields on `users`, the `security` role, the `refresh_tokens` table, reviewer and review time on `violations`; evidence paths become relative to the media folder |
 | `0004` owner and audit | The `owner` role and the `audit_events` table. Downgrading turns owners into administrators |
+| `0005` user language | `users.locale` (`en` or `ur`, default `en`): the interface language each account uses on every device |
 
 ### Applying migrations
 

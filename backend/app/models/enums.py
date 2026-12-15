@@ -27,6 +27,14 @@ class Role(StrEnum):
         return self in (Role.ADMIN, Role.OWNER)
 
 
+class Locale(StrEnum):
+    """Interface languages. UniShield 360 supports exactly these two."""
+
+    EN = "en"
+    #: Urdu, written right to left.
+    UR = "ur"
+
+
 class Gender(StrEnum):
     """Self-declared gender of a person, as recorded by the institution."""
 

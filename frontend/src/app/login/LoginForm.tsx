@@ -7,11 +7,13 @@ import { type FormEvent, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Label } from "@/components/ui/form";
+import { useI18n } from "@/i18n";
 import { safeNextPath } from "@/lib/access";
 import { errorMessage } from "@/lib/api";
 
 export function LoginForm() {
   const auth = useAuth();
+  const { t } = useI18n();
   const router = useRouter();
   const next = safeNextPath(useSearchParams().get("next"));
   const [email, setEmail] = useState("");
@@ -50,11 +52,12 @@ export function LoginForm() {
         </div>
       )}
 
-      <Field label="Email">
+      <Field label={t("auth.email")}>
         <Input
           type="email"
           autoComplete="username"
-          placeholder="name@university.edu"
+          placeholder={t("auth.emailPlaceholder")}
+          dir="ltr"
           required
           autoFocus
           value={email}
@@ -65,7 +68,7 @@ export function LoginForm() {
       </Field>
 
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="password">Password</Label>
+        <Label htmlFor="password">{t("auth.password")}</Label>
         <div className="relative">
           <Input
             id="password"
@@ -75,13 +78,13 @@ export function LoginForm() {
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             disabled={submitting}
-            className="h-10 pr-10"
+            className="h-10 pe-10"
           />
           <button
             type="button"
             onClick={() => setShowPassword((value) => !value)}
-            className="absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-surface-muted hover:text-foreground"
-            aria-label={showPassword ? "Hide password" : "Show password"}
+            className="absolute top-1/2 end-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-surface-muted hover:text-foreground"
+            aria-label={t(showPassword ? "auth.hidePassword" : "auth.showPassword")}
             aria-pressed={showPassword}
           >
             {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
@@ -90,8 +93,8 @@ export function LoginForm() {
       </div>
 
       <Button type="submit" size="lg" loading={submitting} disabled={!email || !password} className="mt-1 w-full">
-        {submitting ? "Signing in…" : "Sign in"}
-        {!submitting && <ArrowRight />}
+        {t(submitting ? "auth.submitting" : "auth.submit")}
+        {!submitting && <ArrowRight className="rtl:-scale-x-100" />}
       </Button>
     </form>
   );

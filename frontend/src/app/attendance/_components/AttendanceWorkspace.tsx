@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { useCurrentUser } from "@/components/auth/AuthProvider";
 import { Skeleton } from "@/components/ui/feedback";
+import { useI18n } from "@/i18n";
 import { isAdmin } from "@/lib/access";
 import type { Course } from "@/lib/types";
 import { useApiQuery } from "@/lib/use-api";
@@ -16,6 +17,8 @@ import { ATTENDANCE_API } from "./helpers";
 
 /** Course directory, or one course when the URL names it (?course=ID, so it can be linked). */
 export function AttendanceWorkspace() {
+  // Subscribes the whole page to the interface language, so it re-renders when it changes.
+  useI18n();
   const user = useCurrentUser();
   const router = useRouter();
   const pathname = usePathname();

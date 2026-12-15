@@ -1,0 +1,51 @@
+import { defineMessages } from "../define";
+
+/** The sign-in page. */
+export const auth = defineMessages({
+  en: {
+    title: "Sign in",
+    subtitle: "Use the account your institution created for you.",
+    email: "Email",
+    emailPlaceholder: "name@university.edu",
+    password: "Password",
+    showPassword: "Show password",
+    hidePassword: "Hide password",
+    submit: "Sign in",
+    submitting: "Signing in…",
+    forgot: "Forgot your password? Ask your UniShield administrator to reset it.",
+    brand: {
+      tag: "Smart campus platform",
+      headline: "Campus policy, safety and attendance, in one place.",
+      footnote: "Every detection is a flag for human review, never an automatic penalty.",
+      mixingTitle: "Gender-mixing monitoring",
+      mixingText: "Flags a man and a woman staying within the configured distance, with evidence of both.",
+      uniformTitle: "Uniform compliance",
+      uniformText: "Checks the dress code for male students and sends exceptions for review.",
+      attendanceTitle: "Face-recognition attendance",
+      attendanceText: "Classroom attendance with eligibility tracking against the exam threshold.",
+    },
+  },
+  ur: {
+    title: "سائن اِن",
+    subtitle: "وہ اکاؤنٹ استعمال کریں جو آپ کے ادارے نے آپ کے لیے بنایا ہے۔",
+    email: "ای میل",
+    emailPlaceholder: "name@university.edu",
+    password: "پاس ورڈ",
+    showPassword: "پاس ورڈ دکھائیں",
+    hidePassword: "پاس ورڈ چھپائیں",
+    submit: "سائن اِن کریں",
+    submitting: "سائن اِن ہو رہا ہے…",
+    forgot: "پاس ورڈ بھول گئے؟ اپنے UniShield منتظم سے اسے ری سیٹ کرنے کو کہیں۔",
+    brand: {
+      tag: "اسمارٹ کیمپس پلیٹ فارم",
+      headline: "کیمپس کی پالیسی، حفاظت اور حاضری، سب ایک جگہ۔",
+      footnote: "ہر شناخت صرف انسانی جائزے کے لیے ایک نشاندہی ہے، کبھی خودکار سزا نہیں۔",
+      mixingTitle: "صنفی اختلاط کی نگرانی",
+      mixingText: "مقررہ فاصلے کے اندر موجود مرد اور خاتون کی نشاندہی، دونوں کے ثبوت کے ساتھ۔",
+      uniformTitle: "یونیفارم کی پابندی",
+      uniformText: "طلبہ (مرد) کے لباس کے ضابطے کی جانچ، اور خلاف ورزی جائزے کے لیے۔",
+      attendanceTitle: "چہرہ شناسی سے حاضری",
+      attendanceText: "کلاس کی حاضری، امتحان کی حد کے مطابق اہلیت کی نگرانی کے ساتھ۔",
+    },
+  },
+});

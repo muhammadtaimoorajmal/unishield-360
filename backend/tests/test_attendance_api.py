@@ -274,6 +274,10 @@ def test_marking_completes_session_and_feeds_eligibility(client: TestClient, cou
     assert summary_b["student"]["roll_no"] == "B"
     (theory_b,) = summary_b["courses"]
     assert theory_b["course_code"] == "CS-401-T"
+    # Structured fields let clients build the label in their own language.
+    assert theory_b["course_name"] == course["name"]
+    assert theory_b["component"] == "theory"
+    assert theory_b["course"] == f"{course['name']} (Theory)"
     assert theory_b["total_conducted"] == 1
     assert theory_b["absent"] == 1
     assert theory_b["percentage"] == 0
@@ -285,6 +289,7 @@ def test_marking_completes_session_and_feeds_eligibility(client: TestClient, cou
     assert codes["CS-401-T"]["percentage"] == 100
     assert codes["CS-401-L"]["total_conducted"] == 0
     assert codes["CS-401-L"]["eligibility"] == "Eligible"
+    assert codes["CS-401-L"]["component"] == "lab"
 
 
 def test_invalid_attendance_status_is_rejected(client: TestClient, course: dict) -> None:

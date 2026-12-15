@@ -1,0 +1,107 @@
+import { defineMessages } from "../define";
+
+/** The review queue: policy events awaiting a human decision. */
+export const review = defineMessages({
+  en: {
+    header: {
+      title: "Review queue",
+      description:
+        "Every detection is a flag for a person to check, never an automatic penalty. Confirm what the evidence shows, or dismiss it.",
+    },
+    filters: {
+      status: "Status",
+      policy: "Policy",
+      allTypes: "All types",
+    },
+    empty: {
+      pendingTitle: "Nothing awaiting review",
+      pendingText: "New detections appear here automatically as cameras report them.",
+      otherTitle: "No events here",
+      otherText: "Try another status or policy filter.",
+    },
+    showingNewest: {
+      one: "Showing the newest event. Review it to see older ones.",
+      other: "Showing the newest {count} events. Review these to see older ones.",
+    },
+    actions: {
+      dismiss: "Dismiss",
+      reopen: "Reopen",
+    },
+    toast: {
+      confirmed: "Event confirmed",
+      dismissed: "Event dismissed",
+      reopened: "Event reopened",
+      summary: "{type} · {camera}",
+      failed: "Could not update the event",
+    },
+    detail: {
+      subtitle: "{camera} · {time}",
+      status: "Status",
+      confidence: "Confidence",
+      camera: "Camera",
+      detected: "Detected",
+      reviewed: "Reviewed",
+      details: "Details",
+      noDetails: "No details recorded",
+    },
+    evidenceAlt: {
+      proximity: "Evidence for gender mixing event {id}",
+      uniform: "Evidence for uniform policy event {id}",
+    },
+    card: {
+      openEvidence: "Open evidence for event {id}",
+      detectorConfidence: "Detector confidence",
+    },
+  },
+  ur: {
+    header: {
+      title: "جائزے کی قطار",
+      description:
+        "ہر شناخت صرف ایک نشاندہی ہے جس کی جانچ کسی فرد کو کرنی ہے، یہ کبھی خودکار سزا نہیں۔ ثبوت جو دکھائے اس کی تصدیق کریں، یا اسے مسترد کریں۔",
+    },
+    filters: {
+      status: "کیفیت",
+      policy: "پالیسی",
+      allTypes: "تمام اقسام",
+    },
+    empty: {
+      pendingTitle: "جائزے کا کوئی واقعہ منتظر نہیں",
+      pendingText: "کیمروں کی اطلاع پر نئی شناختیں یہاں خود بخود ظاہر ہو جاتی ہیں۔",
+      otherTitle: "یہاں کوئی واقعہ نہیں",
+      otherText: "کوئی دوسری کیفیت یا پالیسی فلٹر آزمائیں۔",
+    },
+    showingNewest: {
+      one: "تازہ ترین واقعہ دکھایا جا رہا ہے۔ پرانے واقعات دیکھنے کے لیے اس کا جائزہ لیں۔",
+      other: "تازہ ترین {count} واقعات دکھائے جا رہے ہیں۔ پرانے واقعات دیکھنے کے لیے ان کا جائزہ لیں۔",
+    },
+    actions: {
+      dismiss: "مسترد کریں",
+      reopen: "دوبارہ کھولیں",
+    },
+    toast: {
+      confirmed: "واقعے کی تصدیق ہو گئی",
+      dismissed: "واقعہ مسترد کر دیا گیا",
+      reopened: "واقعہ دوبارہ کھول دیا گیا",
+      summary: "{type} · {camera}",
+      failed: "واقعہ اپ ڈیٹ نہیں ہو سکا",
+    },
+    detail: {
+      subtitle: "{camera} · {time}",
+      status: "کیفیت",
+      confidence: "اعتماد کی سطح",
+      camera: "کیمرا",
+      detected: "شناخت کا وقت",
+      reviewed: "جائزے کا وقت",
+      details: "تفصیلات",
+      noDetails: "کوئی تفصیل درج نہیں",
+    },
+    evidenceAlt: {
+      proximity: "صنفی اختلاط کے واقعہ {id} کا ثبوت",
+      uniform: "یونیفارم پالیسی کے واقعہ {id} کا ثبوت",
+    },
+    card: {
+      openEvidence: "واقعہ {id} کا ثبوت کھولیں",
+      detectorConfidence: "شناخت کار کی اعتماد کی سطح",
+    },
+  },
+});

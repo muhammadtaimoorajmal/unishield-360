@@ -93,9 +93,15 @@ class MarkAttendanceResponse(BaseModel):
 
 # --- Eligibility summary -----------------------------------------------------
 class CourseAttendanceSummary(BaseModel):
+    #: Display label in English, e.g. "Database Systems (Theory)". Kept for API clients;
+    #: localised clients build their own label from ``course_name`` and ``component``.
     course: str
+    course_name: str
+    #: The theory or lab part of a combined course; ``None`` for the whole course.
+    component: SessionType | None = None
     course_code: str
-    instructor: str
+    #: ``None`` when no instructor is assigned yet.
+    instructor: str | None
     total_conducted: int
     attended: float
     absent: float

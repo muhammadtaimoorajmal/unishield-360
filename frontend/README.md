@@ -2,6 +2,8 @@
 
 The UniShield 360 web application. Security officers use it to watch the cameras and review flagged events. Faculty use it to run attendance and track exam eligibility, students to check where they stand, and administrators to manage accounts. The platform owner decides who is an administrator.
 
+The whole interface is available in **English and Urdu** (right to left, Nastaliq typeface); each user's choice is saved to their account. See [`docs/i18n.md`](../docs/i18n.md).
+
 The app is designed for desktop browsers (control rooms, offices and staff workstations). Smaller screens remain usable, but phone layouts are not a design goal before v1.0.0.
 
 ## Stack
@@ -9,7 +11,8 @@ The app is designed for desktop browsers (control rooms, offices and staff works
 - [Next.js 16](https://nextjs.org) (App Router, Turbopack) and React 19, TypeScript in strict mode
 - [Tailwind CSS 4](https://tailwindcss.com) through Next.js's native Turbopack loader (`@tailwindcss/turbopack`). There is no PostCSS or Tailwind config file; the theme lives in `src/app/globals.css`
 - [Lucide](https://lucide.dev) icons, [Sonner](https://sonner.emilkowal.ski) toasts, `class-variance-authority` and `tailwind-merge` for component variants
-- Geist and Geist Mono typefaces through `next/font`
+- Geist and Geist Mono typefaces, and Noto Nastaliq Urdu for Urdu, through `next/font`
+- A small typed message catalogue for English and Urdu (`src/i18n`), with no runtime dependency
 
 ## Pages
 
@@ -24,7 +27,7 @@ Every page is behind sign-in, and the navigation shows only what the signed-in r
 | `/attendance` | Courses, weekly timetables, class registers, rosters and exam eligibility. `?course=ID` opens a course | Owner, admin, faculty | `/api/v1/attendance_module/*` |
 | `/students` | Student directory with a per-course attendance summary | Owner, admin, faculty | `/api/v1/attendance_module/*` |
 | `/admin` | Users & access. **Accounts:** create and edit accounts, roles, activation and password resets; administrator and owner accounts are locked unless you are the owner, and the role list offers only the roles you may give. **Access log:** every sign-in and account change, filterable by action and person | Owner, admin | `/api/v1/users`, `/api/v1/audit` |
-| `/account` | Profile (display name), theme, password change, signed-in devices with remote sign-out, recent activity on the account | All | `/api/v1/auth/*` |
+| `/account` | Profile (display name), theme, language, password change, signed-in devices with remote sign-out, recent activity on the account | All | `/api/v1/auth/*` |
 
 ## Source layout
 
@@ -37,10 +40,12 @@ src/
 │   ├── ui/                 Design system: Button, Card, Badge, form fields, Dialog and
 │   │                       useConfirm, Segmented, Popover, StatCard, ProgressRing, Skeleton…
 │   ├── layout/             App shell: sidebar, top bar, system status, user menu, navigation
-│   ├── auth/               AuthProvider: session state, sign-in and sign-out
-│   ├── theme/              Theme toggle
+│   ├── auth/               AuthProvider: session state, sign-in and sign-out, account language
+│   ├── i18n/               Language switcher (English / اردو)
 │   ├── events/             Evidence image
 │   └── brand/              Logo
+├── i18n/                   English and Urdu catalogues (messages/), useI18n, the pre-paint
+│                           language script; see docs/i18n.md
 └── lib/
     ├── api.ts              Fetch wrapper: cookies, CSRF header, one silent token refresh
     ├── use-api.ts          useApiQuery: loading and error state, polling while the tab is visible
@@ -48,7 +53,7 @@ src/
     ├── audit.ts            Labels for audit actions and changed fields; browser and OS from a user agent
     ├── types.ts            API response types
     ├── labels.ts           Display names and colours for event types, statuses and eligibility
-    ├── format.ts           Dates, relative times and percentages
+    ├── format.ts           Dates, relative times, numbers and percentages in the interface language
     └── theme.ts            Light, dark and system theme preference
 ```
 
@@ -56,7 +61,9 @@ src/
 
 Colours are semantic tokens (`background`, `surface`, `foreground`, `muted-foreground`, `primary`, `success`, `warning`, `danger`, plus `mixing` and `uniform` for the two policies), defined in OKLCH for the light and dark themes in `globals.css` and exposed to Tailwind with `@theme`. Use the tokens (`bg-surface`, `text-muted-foreground`) rather than raw palette colours, so every component works in both themes.
 
-The theme choice is stored in `localStorage` and applied by a small inline script before the first paint, so pages never flash the wrong theme.
+The theme choice is stored in `localStorage` and applied by a small inline script before the first paint, so pages never flash the wrong theme. The language works the same way (`lang` and `dir` on `<html>`), and layouts use logical utilities (`ms-*`, `pe-*`, `start-*`, `text-end`) so they mirror in Urdu.
+
+All visible text comes from the catalogue in `src/i18n/messages/`: ESLint rejects literal text in JSX, and the type checker rejects a key that is missing in either language.
 
 ## Development
 

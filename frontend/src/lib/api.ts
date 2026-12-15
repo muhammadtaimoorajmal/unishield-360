@@ -8,7 +8,12 @@
  * - When the short-lived access token expires (401), the client refreshes the session
  *   once and retries. If that fails too, `SESSION_EXPIRED_EVENT` is dispatched and the
  *   app returns to the sign-in page.
+ * - Every request names the interface language in `Accept-Language`, so the API
+ *   returns its error messages in English or Urdu to match.
  */
+
+import { getLocale, tNow } from "@/i18n";
+import type { Locale } from "@/i18n/config";
 
 const CSRF_COOKIE = "unishield_csrf";
 const CSRF_HEADER = "X-CSRF-Token";
@@ -27,6 +32,8 @@ export type CurrentUser = {
   department: string | null;
   is_active: boolean;
   last_login_at: string | null;
+  /** The interface language the user chose; applied whenever they sign in. */
+  locale: Locale;
 };
 
 export class ApiError extends Error {
@@ -85,6 +92,7 @@ export function refreshSession(): Promise<boolean> {
   refreshInFlight ??= fetch(apiUrl("/api/v1/auth/refresh"), {
     method: "POST",
     credentials: "include",
+    headers: { "Accept-Language": getLocale() },
   })
     .then((response) => response.ok)
     .catch(() => false)
@@ -113,6 +121,7 @@ type ApiInit = RequestInit & {
 function send(path: string, init: ApiInit): Promise<Response> {
   const method = (init.method ?? "GET").toUpperCase();
   const headers = new Headers(init.headers);
+  if (!headers.has("Accept-Language")) headers.set("Accept-Language", getLocale());
   if (!SAFE_METHODS.has(method)) {
     const csrf = readCookie(CSRF_COOKIE);
     if (csrf) headers.set(CSRF_HEADER, csrf);
@@ -166,10 +175,10 @@ export function errorMessage(error: unknown): string {
         .filter(Boolean)
         .join("; ");
     }
-    return error.message;
+    return tNow("common.errors.requestFailed", { status: String(error.status) });
   }
-  if (error instanceof TypeError) return "Cannot reach the UniShield server. Is the backend running?";
-  return error instanceof Error ? error.message : "Something went wrong";
+  if (error instanceof TypeError) return tNow("common.errors.unreachable");
+  return error instanceof Error && error.message ? error.message : tNow("common.errors.generic");
 }
 
 export async function signIn(email: string, password: string): Promise<CurrentUser> {
@@ -186,6 +195,14 @@ export async function signOut(): Promise<void> {
   } catch {
     // Signing out locally still works if the server is unreachable.
   }
+}
+
+/** Saves the interface language to the signed-in user's account. */
+export async function saveMyLocale(locale: Locale): Promise<CurrentUser> {
+  return apiJson<CurrentUser>("/api/v1/auth/me", {
+    method: "PATCH",
+    body: JSON.stringify({ locale }),
+  });
 }
 
 /** The signed-in user, or null when there is no valid session. */

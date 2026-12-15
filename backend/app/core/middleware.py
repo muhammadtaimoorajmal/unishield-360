@@ -14,6 +14,7 @@ import uuid
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.errors import error_response
+from app.core.i18n import negotiate, translate
 from app.core.logging import request_id_var
 
 REQUEST_ID_HEADER = "x-request-id"
@@ -65,7 +66,10 @@ class RequestContextMiddleware:
             )
             if response_started:
                 raise
-            response = error_response(500, "Internal server error", code="internal_error")
+            headers = dict(scope.get("headers") or [])
+            locale = negotiate(headers.get(b"accept-language", b"").decode("latin-1"))
+            message = translate("Internal server error", locale)
+            response = error_response(500, message, code="internal_error")
             await response(scope, receive, send_wrapper)
         finally:
             elapsed_ms = (time.perf_counter() - start) * 1000

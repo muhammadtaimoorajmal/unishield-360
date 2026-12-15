@@ -69,9 +69,14 @@ export type AttendanceRecord = {
 };
 
 export type CourseAttendanceSummary = {
+  /** English display label; build a translated one with `courseSummaryLabel`. */
   course: string;
+  course_name: string;
+  /** The theory or lab part of a combined course; null for the whole course. */
+  component: "theory" | "lab" | null;
   course_code: string;
-  instructor: string;
+  /** Null when no instructor is assigned. */
+  instructor: string | null;
   total_conducted: number;
   attended: number;
   absent: number;

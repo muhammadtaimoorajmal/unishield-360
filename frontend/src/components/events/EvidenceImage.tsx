@@ -3,6 +3,7 @@
 import { ImageOff } from "lucide-react";
 import { useState } from "react";
 
+import { useI18n } from "@/i18n";
 import { apiUrl } from "@/lib/api";
 import { cn } from "@/lib/cn";
 
@@ -19,6 +20,7 @@ export function EvidenceImage({
   alt: string;
   className?: string;
 }) {
+  const { t } = useI18n();
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const failed = url !== null && failedUrl === url;
 
@@ -31,7 +33,7 @@ export function EvidenceImage({
         )}
       >
         <ImageOff className="size-5" aria-hidden="true" />
-        {url ? "Evidence unavailable" : "No snapshot"}
+        {t(url ? "common.evidence.unavailable" : "common.evidence.none")}
       </div>
     );
   }

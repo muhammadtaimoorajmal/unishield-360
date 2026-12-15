@@ -58,7 +58,7 @@ export function Popover({ trigger, children, align = "end", className }: Popover
           role="dialog"
           className={cn(
             "absolute top-full z-50 mt-2 min-w-64 origin-top animate-scale-in rounded-xl border border-border bg-surface p-1.5 text-foreground shadow-overlay",
-            align === "end" ? "right-0" : "left-0",
+            align === "end" ? "end-0" : "start-0",
             className,
           )}
         >
@@ -78,7 +78,7 @@ export function MenuItem({
     <button
       type="button"
       className={cn(
-        "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-foreground transition-colors hover:bg-surface-muted [&_svg]:size-4 [&_svg]:text-muted-foreground",
+        "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-sm text-foreground transition-colors hover:bg-surface-muted [&_svg]:size-4 [&_svg]:text-muted-foreground",
         className,
       )}
       {...props}

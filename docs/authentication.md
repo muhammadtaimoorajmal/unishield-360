@@ -36,6 +36,7 @@ The owner has every permission an administrator has; the `admin` column applies 
 | `GET /`, `/health/*` (public) | ✅ | ✅ | ✅ | ✅ |
 | `/api/v1/auth/*` (own session, password, devices and activity) | ✅ | ✅ | ✅ | ✅ |
 | `PATCH /api/v1/auth/me` (own display name) | ✅ | ✅ | ✅ | — |
+| `PATCH /api/v1/auth/me` (own interface language) | ✅ | ✅ | ✅ | ✅ |
 | `GET /api/v1/attendance_module/courses` | ✅ | ✅ | ✅ | ✅ |
 | Course create, update, delete | ✅ | — | — | — |
 | `/api/v1/users` (user administration, limited by the table above) | ✅ | — | — | — |

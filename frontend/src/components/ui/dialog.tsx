@@ -3,6 +3,7 @@
 import { X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
+import { useI18n } from "@/i18n";
 import { cn } from "@/lib/cn";
 
 import { Button } from "./button";
@@ -36,6 +37,7 @@ export function Dialog({
   className,
 }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  const { t } = useI18n();
 
   useEffect(() => {
     const dialog = ref.current;
@@ -69,7 +71,7 @@ export function Dialog({
               <h2 className="text-base font-semibold tracking-tight">{title}</h2>
               {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
             </div>
-            <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Close" className="-mr-2">
+            <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label={t("common.actions.close")} className="-me-2">
               <X />
             </Button>
           </header>
@@ -116,6 +118,7 @@ type PendingConfirm = ConfirmOptions & { resolve: (confirmed: boolean) => void }
  */
 export function useConfirm(): [(options: ConfirmOptions) => Promise<boolean>, ReactNode] {
   const [pending, setPending] = useState<PendingConfirm | null>(null);
+  const { t } = useI18n();
 
   const confirm = useCallback(
     (options: ConfirmOptions) =>
@@ -140,10 +143,10 @@ export function useConfirm(): [(options: ConfirmOptions) => Promise<boolean>, Re
       footer={
         <>
           <Button variant="secondary" onClick={() => settle(false)}>
-            Cancel
+            {t("common.actions.cancel")}
           </Button>
           <Button variant={pending?.tone === "danger" ? "danger" : "primary"} onClick={() => settle(true)} autoFocus>
-            {pending?.confirmLabel ?? "Confirm"}
+            {pending?.confirmLabel ?? t("common.actions.confirm")}
           </Button>
         </>
       }

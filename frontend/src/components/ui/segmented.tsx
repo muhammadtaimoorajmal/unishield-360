@@ -38,8 +38,11 @@ export function Segmented<T extends string>({
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const index = options.findIndex((option) => option.value === value);
     let next = index;
-    if (event.key === "ArrowRight") next = (index + 1) % options.length;
-    else if (event.key === "ArrowLeft") next = (index - 1 + options.length) % options.length;
+    // Arrow keys follow the reading direction: in Urdu (right to left) ← moves forward.
+    const forward = getComputedStyle(event.currentTarget).direction === "rtl" ? "ArrowLeft" : "ArrowRight";
+    const backward = forward === "ArrowLeft" ? "ArrowRight" : "ArrowLeft";
+    if (event.key === forward) next = (index + 1) % options.length;
+    else if (event.key === backward) next = (index - 1 + options.length) % options.length;
     else if (event.key === "Home") next = 0;
     else if (event.key === "End") next = options.length - 1;
     else return;

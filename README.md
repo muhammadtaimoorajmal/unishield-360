@@ -61,7 +61,7 @@ Every rule is configurable per institution and can be switched off, and every ca
 | 🙂 **Face-recognition attendance** | Automatic attendance from classroom cameras, with an instructor review queue for low-confidence matches | ⚪ Planned (Modules 18–20) |
 | 🔐 **Authentication & roles** | Sign-in with Argon2id passwords, rotating refresh tokens in HttpOnly cookies, CSRF and brute-force protection; Owner / Admin / Faculty / Security / Student permissions on every endpoint ([details](docs/authentication.md)) | 🟢 Working (v0.4.0) |
 | 🗝 **Access governance** | A platform owner above administrators: only the owner grants or withdraws administrator access. Access log of every sign-in and account change; signed-in devices with remote sign-out; profile and recent activity for every user | 🟢 Working (v0.7.0) |
-| 🌐 **English & Urdu** | The complete interface in English and Urdu, with right-to-left layout for Urdu | ⚪ Planned (Module 8) |
+| 🌐 **English & Urdu** | The complete interface and API error messages in English and Urdu: right-to-left layout, Nastaliq typeface, dates and numbers in the user's language; each account keeps its language on every device ([details](docs/i18n.md)) | 🟢 Working (v0.8.0) |
 | ⚡ **Real-time alerts** | WebSocket push of new events to the dashboard | ⚪ Planned (Module 16) |
 | 🖥 **Web app** | Role-aware dashboard, live monitoring, review queue, attendance workspace, student directory, user management; light and dark themes; built for desktop browsers ([frontend](frontend/README.md)) | 🟢 Working (v0.6.0) |
 | 🐳 **Containerized deployment** | Signed multi-architecture images on GitHub Packages; one-command Compose stack with PostgreSQL and an HTTPS-capable proxy ([guide](docs/deployment.md)) | 🟢 Working (v0.5.0) |
@@ -75,9 +75,10 @@ All screenshots use the synthetic demo data from `python -m app.db seed`; no rea
 | ![Dashboard with today's gender-mixing and uniform alerts, latest events and system health](docs/images/dashboard.png) | ![Review queue with evidence cards to confirm or dismiss](docs/images/review-queue.png) |
 | **Exam eligibility** | **Dark theme** |
 | ![Course eligibility table with eligible, at-risk and not-eligible bands](docs/images/eligibility.png) | ![The dashboard in the dark theme](docs/images/dashboard-dark.png) |
-
 | **Access log (platform owner)** | **Account security** |
 | ![Access log showing sign-ins, accounts created, a role change and a deactivation, with who did it and from where](docs/images/access-log.png) | ![Account page with profile, password, signed-in devices and recent activity](docs/images/account.png) |
+| **Urdu interface (right to left)** | **Sign-in in Urdu** |
+| ![The dashboard in Urdu: right-to-left layout and Nastaliq typeface](docs/images/dashboard-ur.png) | ![The sign-in page in Urdu, with the English / Urdu switch](docs/images/login-ur.png) |
 
 <details>
 <summary>Sign-in page</summary>
@@ -156,7 +157,7 @@ unishield-360/
 │   └── tools/               Dataset collection utilities
 ├── deploy/                  Reverse-proxy configuration (Caddy)
 ├── scripts/                 Developer utilities (weight download, dependency lock)
-├── docs/                    Product, architecture, deployment, authentication, database, roadmap, audit
+├── docs/                    Product, architecture, deployment, authentication, languages, database, roadmap, audit
 ├── .github/                 CI, CodeQL, Docker publishing, Dependabot, issue & PR templates
 ├── compose.yaml             The complete stack: proxy, web app, API, PostgreSQL
 └── .env.example             Settings for the Compose stack
@@ -255,7 +256,7 @@ The rebuild is split into **6 phases and 30 modules**. Every module is a tagged 
 | Phase | Modules | Focus | Status |
 | --- | --- | --- | --- |
 | 1 · Foundation | 1 – 6 | Repository, backend architecture, database & migrations, auth, CI/CD & Docker, frontend redesign foundation | ✅ Complete |
-| 2 · Platform | 7 – 8 | Platform owner & access governance, English and Urdu | 🔄 In progress (Module 7 ✅) |
+| 2 · Platform | 7 – 8 | Platform owner & access governance, English and Urdu | ✅ Complete |
 | 3 · Vision control room | 9 – 17 | Class taxonomy & evaluation, ONNX Runtime inference, ByteTrack, camera workers, gender-mixing and uniform engines, evidence, real-time alerts, live control room | ⏳ |
 | 4 · Face attendance | 18 – 20 | Consent-based enrollment, recognition engine, automated attendance with review | ⏳ |
 | 5 · Academic core | 21 – 25 | Semesters & timetables, people & enrollment, attendance marking, eligibility, reports & student portal | ⏳ |

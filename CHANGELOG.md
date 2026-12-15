@@ -6,6 +6,33 @@ Each `0.N.0` release corresponds to roadmap module *N* (see [`docs/roadmap.md`](
 
 ## [Unreleased]
 
+## [0.8.0] — 2026-12-15 · Module 8: English and Urdu
+
+### Added
+
+- **The whole web app in Urdu**, alongside English: every page, dialog, toast, empty state, accessible label and browser-tab title. Urdu is laid out right to left and set in the Nastaliq typeface (Noto Nastaliq Urdu, downloaded only when Urdu is on screen); Latin text such as names and emails stays in Geist. Dates, times, relative times and numbers are formatted for the language (`ur-PK`).
+- **A language for each account** (`users.locale`, migration `0005`). It is applied on every device the user signs in on. The switch is in the user menu, on **My account → Language** (students included) and on the sign-in page. A choice made before signing in, or an Urdu browser preference on a first visit, is kept and saved to the account at sign-in.
+- **API error messages in Urdu.** The API answers in the language of the `Accept-Language` header, which the web app sends with every request: authentication, permission, not-found, conflict and validation messages, password-policy problems and the generic server error. Response shapes and error codes do not change; logs stay in English. The catalogue is `app/core/i18n.py`.
+- `PATCH /api/v1/auth/me` accepts `locale` (`en` or `ur`) for every role.
+- Attendance summaries carry `course_name` and `component` (`theory`, `lab` or `null`) so clients can label a course part in their own language; `instructor` is `null` when none is assigned (it used to be the text "TBD").
+- `docs/i18n.md`: how the language is chosen, right-to-left layout rules, and how to add or translate text. Urdu screenshots in the README.
+
+### Changed
+
+- **Type-checked message catalogues** (`frontend/src/i18n`), English and Urdu side by side in one namespace file per area. A key missing in either language is a type error, and ESLint (`react/jsx-no-literals`) rejects literal text in JSX, so an untranslated string cannot be merged.
+- Layouts use logical properties (`ms-*`, `pe-*`, `start-*`, `text-end`, `border-e`) and directional icons flip in Urdu; segmented controls follow the reading direction with the arrow keys. Toasts appear in the inline-end corner.
+- A pre-paint script sets `lang` and `dir` before the first frame; an Urdu page stays hidden until it is translated, so English never flashes and the layout never jumps.
+- The system-status popover and the dashboard's health card show the translated status followed by the server's technical detail.
+- A new backend test fails if an error message written in the code has no Urdu translation, or if the catalogue keeps a message the code no longer uses.
+
+### Removed
+
+- The unused `ThemeToggle` component.
+
+### Known limitations
+
+- Event descriptions written by the current detection prototype (for example "Male_Violation detected") are stored as English text. The gender-mixing and uniform engines (Modules 13–15) will store structured event details that the interface can translate.
+
 ## [0.7.0] — 2026-12-15 · Module 7: Platform owner & access governance
 
 ### Added
@@ -240,7 +267,8 @@ Each `0.N.0` release corresponds to roadmap module *N* (see [`docs/roadmap.md`](
 - Obsolete scripts: a broken seed script, an ad-hoc migration, scratch test scripts and an empty `test.db`.
 - Orphaned bytecode from deleted classifiers and unused `create-next-app` assets.
 
-[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.5.0...v0.6.0

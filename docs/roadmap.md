@@ -22,7 +22,7 @@ What the finished product must do, including the gender-mixing, men-only uniform
 | # | Module | Scope | Status |
 | --- | --- | --- | --- |
 | 7 | Platform owner & access governance | Platform-owner role above administrators (only the owner grants or withdraws administrator access), audit trail of every sign-in and account change with an access-log screen, profile editing, signed-in devices with remote sign-out, recent account activity | ✅ `v0.7.0` |
-| 8 | Internationalisation | English and Urdu only: complete Urdu translation with right-to-left layout and Nastaliq typography, per-user language preference, locale-aware dates and numbers | ⏳ |
+| 8 | Internationalisation | English and Urdu only: complete Urdu translation with right-to-left layout and Nastaliq typography, per-user language preference, locale-aware dates and numbers, Urdu API error messages | ✅ `v0.8.0` |
 
 ## Phase 3 — Vision control room
 

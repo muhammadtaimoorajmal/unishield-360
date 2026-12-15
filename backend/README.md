@@ -8,7 +8,7 @@ The FastAPI service behind UniShield 360. It provides the REST API for attendanc
 backend/
 ├── app/
 │   ├── main.py              Application factory (create_app) and lifespan
-│   ├── core/                Settings, logging, request-ID middleware, error handlers
+│   ├── core/                Settings, logging, request-ID middleware, error handlers, i18n (Urdu messages)
 │   ├── db/                  Engine/session, column types, migrations runner, demo seed, CLI
 │   │   └── migrations/      Alembic environment and revisions
 │   ├── models/              SQLAlchemy ORM models and enums
@@ -103,7 +103,7 @@ Settings are read from environment variables prefixed `UNISHIELD_`, or from `bac
 | POST | `/api/v1/auth/refresh` | Rotate the refresh cookie and get a new access token |
 | POST | `/api/v1/auth/logout` | Sign out (revokes the refresh token) |
 | GET | `/api/v1/auth/me` | The signed-in user |
-| PATCH | `/api/v1/auth/me` | Change your display name (not for students) |
+| PATCH | `/api/v1/auth/me` | Change your display name (not for students) and your interface language (`locale`: `en` or `ur`, everyone) |
 | POST | `/api/v1/auth/change-password` | Change your password; signs out every session |
 | GET | `/api/v1/auth/sessions` | Your signed-in devices |
 | DELETE | `/api/v1/auth/sessions/{id}` | Sign out one of your other devices |
@@ -147,6 +147,8 @@ Every error response has the same shape, and every response carries an `X-Reques
 | 409 | `conflict` | Unique or foreign-key constraint violated (e.g. duplicate course code) |
 | 422 | `validation_error` | Request body, path or query failed validation; `detail` lists the errors |
 | 500 | `internal_error` | Unhandled exception (logged with the request ID) |
+
+Error messages follow the request's `Accept-Language` header: `ur` returns them in Urdu, anything else in English. The `code` and the response shape never change, and logs stay in English. The catalogue is `app/core/i18n.py`; see [`docs/i18n.md`](../docs/i18n.md).
 
 ## Docker
 

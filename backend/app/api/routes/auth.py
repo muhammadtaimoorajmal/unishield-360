@@ -227,22 +227,29 @@ def change_password(
 def update_profile(
     payload: ProfileUpdate, user: CurrentUser, request: Request, db: Session = Depends(get_db)
 ) -> UserRead:
-    if user.role is Role.STUDENT:
+    new_name = payload.name if payload.name is not None and payload.name != user.name else None
+    if new_name is not None and user.role is Role.STUDENT:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Student profiles are managed by the institution",
         )
-    changed = audit.changes({"name": user.name}, payload.model_dump())
-    if changed:
-        user.name = payload.name
+    dirty = False
+    if new_name is not None:
         audit.record(
             db,
             AuditAction.PROFILE_UPDATED,
             actor=user,
             target=user,
-            details=changed,
+            details=audit.changes({"name": user.name}, {"name": new_name}),
             ip_address=client_ip(request),
         )
+        user.name = new_name
+        dirty = True
+    # The interface language is a preference, not an access change: it is not audited.
+    if payload.locale is not None and payload.locale != user.locale:
+        user.locale = payload.locale
+        dirty = True
+    if dirty:
         db.commit()
         db.refresh(user)
     return UserRead.model_validate(user)

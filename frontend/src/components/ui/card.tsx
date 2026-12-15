@@ -32,7 +32,7 @@ export function CardHeader({ title, description, icon, actions, className, ...pr
           </span>
         )}
         <div className="min-w-0">
-          <h2 className="text-[15px] leading-6 font-semibold tracking-tight">{title}</h2>
+          <h2 className="text-[15px] leading-6 font-semibold rtl:leading-8 tracking-tight">{title}</h2>
           {description && <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>}
         </div>
       </div>

@@ -68,8 +68,10 @@ def _component_summary(
 
     return CourseAttendanceSummary(
         course=label,
+        course_name=course.name,
+        component=session_type,
         course_code=code,
-        instructor=course.instructor or "TBD",
+        instructor=course.instructor or None,
         total_conducted=total_conducted,
         attended=attended,
         absent=absences,

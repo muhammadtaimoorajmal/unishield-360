@@ -4,6 +4,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
+from app.models.enums import Locale
 from app.schemas.user import UserRead
 
 
@@ -48,6 +49,11 @@ class RevokedSessions(BaseModel):
 
 
 class ProfileUpdate(BaseModel):
-    """Fields people may change on their own account."""
+    """Fields people may change on their own account. Omitted fields are kept.
 
-    name: str = Field(min_length=1, max_length=120)
+    Everyone may choose their interface language; students cannot rename themselves,
+    because their record belongs to the institution.
+    """
+
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    locale: Locale | None = None

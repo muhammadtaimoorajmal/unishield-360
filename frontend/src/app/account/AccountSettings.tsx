@@ -1,10 +1,11 @@
 "use client";
 
-import { Check, History, KeyRound, LaptopMinimal, LogOut, Monitor, Moon, Palette, Pencil, Sun, UserRound, X } from "lucide-react";
+import { Check, History, KeyRound, Languages, LaptopMinimal, LogOut, Monitor, Moon, Palette, Pencil, Sun, UserRound, X } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 
 import { useAuth, useCurrentUser } from "@/components/auth/AuthProvider";
+import { LanguageSwitcher } from "@/components/i18n/LanguageSwitcher";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -13,65 +14,78 @@ import { useConfirm } from "@/components/ui/dialog";
 import { Callout, EmptyState, ErrorState, Skeleton } from "@/components/ui/feedback";
 import { Field, Input } from "@/components/ui/form";
 import { Segmented } from "@/components/ui/segmented";
-import { ROLE_LABELS } from "@/lib/access";
+import { type MessageKeys, useI18n } from "@/i18n";
+import { roleLabel } from "@/lib/access";
 import { AUDIT_ACTIONS, describeDetails, describeUserAgent } from "@/lib/audit";
-import { apiJson, errorMessage } from "@/lib/api";
+import { type Role, apiJson, errorMessage } from "@/lib/api";
 import { formatDateTime, timeAgo } from "@/lib/format";
 import { type ThemePreference, setThemePreference, useTheme } from "@/lib/theme";
 import type { AuditEvent, SignedInSession } from "@/lib/types";
 import { useApiQuery } from "@/lib/use-api";
 
+const PROFILE_HINT: Record<Role, MessageKeys> = {
+  student: "account.profile.hint.student",
+  owner: "account.profile.hint.owner",
+  admin: "account.profile.hint.admin",
+  faculty: "account.profile.hint.staff",
+  security: "account.profile.hint.staff",
+};
+
 export function AccountSettings() {
   const user = useCurrentUser();
   const { preference } = useTheme();
+  const { t } = useI18n();
 
   return (
     <>
-      <PageHeader title="My account" description="Your profile, security, signed-in devices and display preferences." />
+      <PageHeader title={t("account.page.title")} description={t("account.page.description")} />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
         <div className="flex flex-col gap-6">
           <Card>
             <CardHeader
-              title="Profile"
+              title={t("account.profile.title")}
               icon={<UserRound />}
-              description={
-                user.role === "student"
-                  ? "Your record is managed by the institution. Ask the administration office to correct it."
-                  : user.role === "owner"
-                    ? "You can change your display name. Your role and email can be changed by another platform owner or from the server command line."
-                    : user.role === "admin"
-                      ? "You can change your display name. Your role and email are managed by the platform owner."
-                      : "You can change your display name. Your role and email are managed by an administrator."
-              }
+              description={t(PROFILE_HINT[user.role])}
             />
             <CardBody>
               <ProfileName />
               <dl className="divide-y divide-border border-t border-border">
-                <DetailRow label="Email">{user.email ?? "—"}</DetailRow>
+                <DetailRow label={t("account.profile.email")}>{user.email ? <bdi>{user.email}</bdi> : "—"}</DetailRow>
                 {user.student_roll_no && (
-                  <DetailRow label="Roll number">
-                    <span className="font-mono">{user.student_roll_no}</span>
+                  <DetailRow label={t("account.profile.rollNumber")}>
+                    <bdi className="font-mono">{user.student_roll_no}</bdi>
                   </DetailRow>
                 )}
-                <DetailRow label="Department">{user.department ?? "—"}</DetailRow>
-                <DetailRow label="Last sign-in">
-                  {user.last_login_at ? formatDateTime(user.last_login_at) : "This is your first session"}
+                <DetailRow label={t("account.profile.department")}>{user.department ?? "—"}</DetailRow>
+                <DetailRow label={t("account.profile.lastSignIn")}>
+                  {user.last_login_at ? formatDateTime(user.last_login_at) : t("account.profile.firstSession")}
                 </DetailRow>
               </dl>
             </CardBody>
           </Card>
 
           <Card>
-            <CardHeader title="Appearance" icon={<Palette />} description="Saved in this browser." />
+            <CardHeader
+              title={t("account.language.title")}
+              icon={<Languages />}
+              description={t("account.language.description")}
+            />
+            <CardBody>
+              <LanguageSwitcher />
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader title={t("account.appearance.title")} icon={<Palette />} description={t("account.appearance.description")} />
             <CardBody>
               <Segmented
-                label="Theme"
+                label={t("shell.menu.theme")}
                 value={preference}
                 onChange={(value: ThemePreference) => setThemePreference(value)}
                 options={[
-                  { value: "light", label: "Light", icon: <Sun /> },
-                  { value: "dark", label: "Dark", icon: <Moon /> },
-                  { value: "system", label: "System", icon: <Monitor /> },
+                  { value: "light", label: t("shell.menu.light"), icon: <Sun /> },
+                  { value: "dark", label: t("shell.menu.dark"), icon: <Moon /> },
+                  { value: "system", label: t("shell.menu.system"), icon: <Monitor /> },
                 ]}
               />
             </CardBody>
@@ -90,6 +104,7 @@ export function AccountSettings() {
 
 function PasswordCard() {
   const auth = useAuth();
+  const { t } = useI18n();
   const [form, setForm] = useState({ current: "", next: "", confirm: "" });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -105,7 +120,7 @@ function PasswordCard() {
         method: "POST",
         body: JSON.stringify({ current_password: form.current, new_password: form.next }),
       });
-      toast.success("Password changed", { description: "Sign in again with your new password." });
+      toast.success(t("account.password.changed"), { description: t("account.password.changedDescription") });
       // Every session, including this one, was ended by the server.
       await auth.signOut();
     } catch (err) {
@@ -117,25 +132,27 @@ function PasswordCard() {
   return (
     <Card>
       <CardHeader
-        title="Change password"
+        title={t("account.password.title")}
         icon={<KeyRound />}
-        description="You will be signed out of every device and asked to sign in again."
+        description={t("account.password.description")}
       />
       <CardBody>
         <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
           {error && <Callout tone="danger">{error}</Callout>}
-          <Field label="Current password">
+          <Field label={t("account.password.current")}>
             <Input
               type="password"
+              dir="ltr"
               autoComplete="current-password"
               required
               value={form.current}
               onChange={(e) => setForm({ ...form, current: e.target.value })}
             />
           </Field>
-          <Field label="New password" hint="At least 10 characters. A short phrase is easy to remember and hard to guess.">
+          <Field label={t("account.password.new")} hint={t("account.password.newHint")}>
             <Input
               type="password"
+              dir="ltr"
               autoComplete="new-password"
               required
               minLength={10}
@@ -143,9 +160,10 @@ function PasswordCard() {
               onChange={(e) => setForm({ ...form, next: e.target.value })}
             />
           </Field>
-          <Field label="Repeat new password" error={mismatch ? "The passwords do not match." : null}>
+          <Field label={t("account.password.repeat")} error={mismatch ? t("account.password.mismatch") : null}>
             <Input
               type="password"
+              dir="ltr"
               autoComplete="new-password"
               required
               value={form.confirm}
@@ -154,7 +172,7 @@ function PasswordCard() {
           </Field>
           <div className="flex justify-end">
             <Button type="submit" loading={saving} disabled={!form.current || !form.next || mismatch}>
-              Change password
+              {t("account.password.submit")}
             </Button>
           </div>
         </form>
@@ -166,6 +184,7 @@ function PasswordCard() {
 function ProfileName() {
   const user = useCurrentUser();
   const auth = useAuth();
+  const { t } = useI18n();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(user.name);
   const [saving, setSaving] = useState(false);
@@ -183,10 +202,10 @@ function ProfileName() {
     try {
       await apiJson("/api/v1/auth/me", { method: "PATCH", body: JSON.stringify({ name: next }) });
       await auth.reload();
-      toast.success("Name updated");
+      toast.success(t("account.name.updated"));
       setEditing(false);
     } catch (err) {
-      toast.error("Could not update your name", { description: errorMessage(err) });
+      toast.error(t("account.name.updateFailed"), { description: errorMessage(err) });
     } finally {
       setSaving(false);
     }
@@ -199,7 +218,7 @@ function ProfileName() {
         {editing ? (
           <form onSubmit={(event) => void save(event)} className="flex items-center gap-2">
             <Input
-              aria-label="Display name"
+              aria-label={t("account.name.label")}
               autoFocus
               required
               maxLength={120}
@@ -212,13 +231,13 @@ function ProfileName() {
                 }
               }}
             />
-            <Button type="submit" size="sm" loading={saving} aria-label="Save name">
+            <Button type="submit" size="sm" loading={saving} aria-label={t("account.name.save")}>
               <Check />
             </Button>
             <Button
               variant="ghost"
               size="sm"
-              aria-label="Cancel"
+              aria-label={t("common.actions.cancel")}
               disabled={saving}
               onClick={() => {
                 setEditing(false);
@@ -232,14 +251,14 @@ function ProfileName() {
           <div className="flex items-center gap-1.5">
             <p className="truncate text-base font-semibold">{user.name}</p>
             {canEdit && (
-              <Button variant="ghost" size="sm" aria-label="Edit display name" onClick={() => setEditing(true)}>
+              <Button variant="ghost" size="sm" aria-label={t("account.name.edit")} onClick={() => setEditing(true)}>
                 <Pencil />
               </Button>
             )}
           </div>
         )}
         <Badge tone="primary" className="mt-1">
-          {ROLE_LABELS[user.role]}
+          {t(roleLabel(user.role))}
         </Badge>
       </div>
     </div>
@@ -249,16 +268,17 @@ function ProfileName() {
 function DevicesCard() {
   const sessions = useApiQuery<SignedInSession[]>("/api/v1/auth/sessions");
   const [confirm, confirmDialog] = useConfirm();
+  const { t, rich } = useI18n();
   const [busy, setBusy] = useState<string | null>(null);
   const list = sessions.data ?? [];
+  const deviceName = (session: SignedInSession) => describeUserAgent(session.user_agent, t).label;
   const others = list.filter((s) => !s.current).length;
 
   const revoke = async (session: SignedInSession) => {
-    const { browser, system } = describeUserAgent(session.user_agent);
     const ok = await confirm({
-      title: "Sign out this device?",
-      description: `${browser} on ${system} will need to sign in again.`,
-      confirmLabel: "Sign out device",
+      title: t("account.devices.confirmOne.title"),
+      description: t("account.devices.confirmOne.description", { device: deviceName(session) }),
+      confirmLabel: t("account.devices.confirmOne.confirm"),
       tone: "danger",
     });
     if (!ok) return;
@@ -266,9 +286,9 @@ function DevicesCard() {
     try {
       await apiJson(`/api/v1/auth/sessions/${encodeURIComponent(session.id)}`, { method: "DELETE" });
       sessions.mutate((current) => current?.filter((s) => s.id !== session.id));
-      toast.success("Device signed out");
+      toast.success(t("account.devices.signedOut"));
     } catch (err) {
-      toast.error("Could not sign out the device", { description: errorMessage(err) });
+      toast.error(t("account.devices.signOutFailed"), { description: errorMessage(err) });
     } finally {
       setBusy(null);
     }
@@ -276,9 +296,9 @@ function DevicesCard() {
 
   const revokeOthers = async () => {
     const ok = await confirm({
-      title: "Sign out all other devices?",
-      description: "Every browser except this one will need to sign in again.",
-      confirmLabel: "Sign out others",
+      title: t("account.devices.confirmOthers.title"),
+      description: t("account.devices.confirmOthers.description"),
+      confirmLabel: t("account.devices.confirmOthers.confirm"),
       tone: "danger",
     });
     if (!ok) return;
@@ -286,9 +306,9 @@ function DevicesCard() {
     try {
       const result = await apiJson<{ revoked: number }>("/api/v1/auth/sessions/revoke-others", { method: "POST" });
       sessions.mutate((current) => current?.filter((s) => s.current));
-      toast.success(result.revoked === 1 ? "1 device signed out" : `${result.revoked} devices signed out`);
+      toast.success(t("account.devices.othersSignedOut", { count: result.revoked }));
     } catch (err) {
-      toast.error("Could not sign out other devices", { description: errorMessage(err) });
+      toast.error(t("account.devices.othersFailed"), { description: errorMessage(err) });
     } finally {
       setBusy(null);
     }
@@ -297,14 +317,14 @@ function DevicesCard() {
   return (
     <Card>
       <CardHeader
-        title="Signed-in devices"
+        title={t("account.devices.title")}
         icon={<LaptopMinimal />}
-        description="Browsers where your account is signed in. Sign out any you do not recognise."
+        description={t("account.devices.description")}
         actions={
           others > 0 && (
             <Button variant="secondary" size="sm" loading={busy === "others"} onClick={() => void revokeOthers()}>
-              <LogOut />
-              Sign out others
+              <LogOut className="rtl:-scale-x-100" />
+              {t("account.devices.signOutOthers")}
             </Button>
           )
         }
@@ -320,7 +340,7 @@ function DevicesCard() {
         ) : (
           <ul className="divide-y divide-border">
             {list.map((session) => {
-              const { browser, system } = describeUserAgent(session.user_agent);
+              const name = deviceName(session);
               return (
                 <li key={session.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
                   <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-surface-muted text-muted-foreground [&_svg]:size-4.5">
@@ -328,16 +348,23 @@ function DevicesCard() {
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="flex items-center gap-2 text-sm font-medium">
-                      {browser} on {system}
+                      {name}
                       {session.current && (
                         <Badge tone="success" dot>
-                          This device
+                          {t("account.devices.thisDevice")}
                         </Badge>
                       )}
                     </p>
                     <p className="truncate text-xs text-muted-foreground">
-                      {session.ip_address ?? "Unknown address"} · signed in {timeAgo(session.signed_in_at)} · active{" "}
-                      {timeAgo(session.last_active_at)}
+                      {rich("account.devices.meta", {
+                        address: session.ip_address ? (
+                          <bdi>{session.ip_address}</bdi>
+                        ) : (
+                          t("account.devices.unknownAddress")
+                        ),
+                        signedIn: timeAgo(session.signed_in_at),
+                        active: timeAgo(session.last_active_at),
+                      })}
                     </p>
                   </div>
                   {!session.current && (
@@ -345,10 +372,10 @@ function DevicesCard() {
                       variant="ghost"
                       size="sm"
                       loading={busy === session.id}
-                      aria-label={`Sign out ${browser} on ${system}`}
+                      aria-label={t("account.devices.signOutDevice", { device: name })}
                       onClick={() => void revoke(session)}
                     >
-                      Sign out
+                      {t("account.devices.signOut")}
                     </Button>
                   )}
                 </li>
@@ -365,13 +392,14 @@ function DevicesCard() {
 function ActivityCard() {
   const activity = useApiQuery<AuditEvent[]>("/api/v1/auth/activity?limit=10");
   const list = activity.data ?? [];
+  const { t, rich } = useI18n();
 
   return (
     <Card>
       <CardHeader
-        title="Recent activity"
+        title={t("account.activity.title")}
         icon={<History />}
-        description="Sign-ins and changes to your account, including those made by an administrator."
+        description={t("account.activity.description")}
       />
       <CardBody>
         {activity.error && !activity.data ? (
@@ -383,21 +411,32 @@ function ActivityCard() {
             <Skeleton className="h-10" />
           </div>
         ) : list.length === 0 ? (
-          <EmptyState icon={<History />} title="No activity yet" description="Your sign-ins and account changes appear here." />
+          <EmptyState
+            icon={<History />}
+            title={t("account.activity.emptyTitle")}
+            description={t("account.activity.emptyText")}
+          />
         ) : (
           <ol className="divide-y divide-border">
             {list.map((event) => {
               const meta = AUDIT_ACTIONS[event.action];
-              const details = describeDetails(event);
+              const details = describeDetails(event, t);
               const byOther = event.actor_id !== event.target_id;
               return (
                 <li key={event.id} className="flex items-start justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
                   <div className="min-w-0">
-                    <p className="text-sm font-medium">{meta.label}</p>
+                    <p className="text-sm font-medium">{t(meta.label)}</p>
                     <p className="text-xs text-muted-foreground">
-                      {byOther && <>By {event.actor_name ?? "the system"} · </>}
+                      {byOther && (
+                        <>
+                          {rich("account.activity.by", {
+                            name: event.actor_name ? <bdi>{event.actor_name}</bdi> : t("account.activity.theSystem"),
+                          })}
+                          {" · "}
+                        </>
+                      )}
                       {details.length > 0 && <>{details.join(" · ")} · </>}
-                      {event.ip_address ?? "Unknown address"}
+                      {event.ip_address ? <bdi>{event.ip_address}</bdi> : t("account.devices.unknownAddress")}
                     </p>
                   </div>
                   <time

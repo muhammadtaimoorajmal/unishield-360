@@ -4,7 +4,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
-from app.models.enums import EnrollmentType, Gender, Role
+from app.models.enums import EnrollmentType, Gender, Locale, Role
 
 
 def _normalize_email(value: object) -> object:
@@ -53,6 +53,7 @@ class UserRead(UserBase):
     id: int
     is_active: bool = True
     can_sign_in: bool = False
+    locale: Locale = Locale.EN
     last_login_at: datetime | None = None
     created_at: datetime
     # Populated only by course-roster endpoints (theory / lab / both).

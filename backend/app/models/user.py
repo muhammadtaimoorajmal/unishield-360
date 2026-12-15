@@ -3,12 +3,12 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, Integer, String, true
+from sqlalchemy import Boolean, Integer, String, text, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, utcnow
 from app.db.types import UTCDateTime, enum_column
-from app.models.enums import Gender, Role
+from app.models.enums import Gender, Locale, Role
 
 if TYPE_CHECKING:
     from app.models.academic import AttendanceRecord, ClassSession, Enrollment
@@ -30,6 +30,10 @@ class User(Base):
     password_hash: Mapped[str | None] = mapped_column(String(255))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     last_login_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    #: Interface language the user chose; the web app follows it on every device.
+    locale: Mapped[Locale] = mapped_column(
+        enum_column(Locale, "locale"), default=Locale.EN, server_default=text("'en'")
+    )
 
     # Student-specific fields
     student_roll_no: Mapped[str | None] = mapped_column(String(32), unique=True, index=True)

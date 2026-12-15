@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/dialog";
 import { Segmented } from "@/components/ui/segmented";
+import { useI18n } from "@/i18n";
 import { apiFetch, errorMessage } from "@/lib/api";
 import type { Course } from "@/lib/types";
 
@@ -28,6 +29,7 @@ type Props = {
 };
 
 export function CourseWorkspace({ course, canManage, onBack, onEdit, onDeleted }: Props) {
+  const { t, rich } = useI18n();
   const [tab, setTab] = useState<Tab>("sessions");
   const [attendanceVersion, setAttendanceVersion] = useState(0);
   const [confirm, confirmDialog] = useConfirm();
@@ -42,64 +44,79 @@ export function CourseWorkspace({ course, canManage, onBack, onEdit, onDeleted }
 
   const remove = async () => {
     const ok = await confirm({
-      title: `Delete ${course.course_code}?`,
-      description: "The course, its timetable, enrollments and all attendance records are deleted permanently.",
-      confirmLabel: "Delete course",
+      title: rich("attendance.workspace.deleteTitle", { code: <bdi>{course.course_code}</bdi> }),
+      description: t("attendance.workspace.deleteDescription"),
+      confirmLabel: t("attendance.workspace.deleteConfirm"),
       tone: "danger",
     });
     if (!ok) return;
     try {
       const response = await apiFetch(`${ATTENDANCE_API}/courses/${course.id}`, { method: "DELETE" });
-      if (!response.ok) throw new Error(`The server answered ${response.status}`);
-      toast.success(`${course.course_code} deleted`);
+      if (!response.ok) throw new Error(t("common.errors.requestFailed", { status: String(response.status) }));
+      toast.success(t("attendance.workspace.deleted", { code: course.course_code }));
       onDeleted();
     } catch (error) {
-      toast.error("Could not delete the course", { description: errorMessage(error) });
+      toast.error(t("attendance.workspace.deleteFailed"), { description: errorMessage(error) });
     }
   };
 
   return (
     <>
       <div className="mb-6">
-        <Button variant="ghost" size="sm" onClick={onBack} className="-ml-2 mb-3">
-          <ArrowLeft />
-          All courses
+        <Button variant="ghost" size="sm" onClick={onBack} className="-ms-2 mb-3">
+          <ArrowLeft className="rtl:-scale-x-100" />
+          {t("attendance.workspace.allCourses")}
         </Button>
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-sm font-semibold text-primary">{course.course_code}</span>
-              <Badge tone="primary">{COURSE_TYPE_LABEL[course.type]}</Badge>
-              <Badge>{GENDER_ALLOCATION_LABEL[course.gender_allocation]}</Badge>
+              <bdi className="font-mono text-sm font-semibold text-primary">{course.course_code}</bdi>
+              <Badge tone="primary">{t(COURSE_TYPE_LABEL[course.type])}</Badge>
+              <Badge>{t(GENDER_ALLOCATION_LABEL[course.gender_allocation])}</Badge>
             </div>
             <h1 className="mt-1.5 text-2xl font-semibold tracking-tight">{course.name}</h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              {course.instructor ?? "No instructor"} · {course.semester_name ?? "Semester"}
-              {course.start_date && end && ` · ${formatLongDay(parseDay(course.start_date))} – ${formatLongDay(end)}`}
+              {course.instructor ? <bdi>{course.instructor}</bdi> : t("attendance.course.noInstructor")}
+              {" · "}
+              {course.semester_name ? <bdi>{course.semester_name}</bdi> : t("attendance.course.semesterFallback")}
+              {course.start_date && end && (
+                <>
+                  {" · "}
+                  {t("attendance.course.dateRange", {
+                    start: formatLongDay(parseDay(course.start_date)),
+                    end: formatLongDay(end),
+                  })}
+                </>
+              )}
             </p>
           </div>
           {canManage && (
             <div className="flex gap-2">
               <Button variant="secondary" size="sm" onClick={onEdit}>
                 <Pencil />
-                Edit
+                {t("common.actions.edit")}
               </Button>
               <Button variant="danger-soft" size="sm" onClick={() => void remove()}>
                 <Trash />
-                Delete
+                {t("common.actions.delete")}
               </Button>
             </div>
           )}
         </div>
         <Segmented
           className="mt-5"
-          label="Course sections"
+          label={t("attendance.workspace.sectionsLabel")}
           value={tab}
           onChange={setTab}
           options={[
-            { value: "sessions", label: "Sessions", icon: <CalendarDays /> },
-            { value: "roster", label: "Roster", icon: <UsersRound />, count: roster.students?.length },
-            { value: "eligibility", label: "Eligibility", icon: <ChartColumn /> },
+            { value: "sessions", label: t("attendance.workspace.tabs.sessions"), icon: <CalendarDays /> },
+            {
+              value: "roster",
+              label: t("attendance.workspace.tabs.roster"),
+              icon: <UsersRound />,
+              count: roster.students?.length,
+            },
+            { value: "eligibility", label: t("attendance.workspace.tabs.eligibility"), icon: <ChartColumn /> },
           ]}
         />
       </div>

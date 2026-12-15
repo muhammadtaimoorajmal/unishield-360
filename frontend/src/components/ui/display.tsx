@@ -164,7 +164,7 @@ export function DetailRow({ label, children }: { label: ReactNode; children: Rea
   return (
     <div className="flex items-center justify-between gap-4 py-2 text-sm">
       <dt className="text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 truncate text-right font-medium">{children}</dd>
+      <dd className="min-w-0 truncate text-end font-medium">{children}</dd>
     </div>
   );
 }

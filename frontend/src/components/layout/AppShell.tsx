@@ -8,7 +8,8 @@ import { useAuth } from "@/components/auth/AuthProvider";
 import { LogoMark } from "@/components/brand/Logo";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/feedback";
-import { ROLE_LABELS, canAccess, isMonitoring, loginPath } from "@/lib/access";
+import { useI18n, useRevealTranslatedPage, useTranslatedTitle } from "@/i18n";
+import { canAccess, isMonitoring, loginPath, roleLabel } from "@/lib/access";
 import type { CurrentUser } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { onEventsChanged } from "@/lib/events";
@@ -47,11 +48,12 @@ function setSidebarCollapsed(collapsed: boolean) {
 }
 
 function Splash({ children }: { children?: React.ReactNode }) {
+  const { t } = useI18n();
   return (
     <div className="grid min-h-dvh place-items-center bg-background px-6">
       <div className="flex flex-col items-center gap-5 text-center">
         <LogoMark className="size-11" />
-        {children ?? <Spinner label="Loading UniShield 360" />}
+        {children ?? <Spinner label={t("shell.loading")} />}
       </div>
     </div>
   );
@@ -65,7 +67,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const auth = useAuth();
+  const { t } = useI18n();
   const isPublic = PUBLIC_PATHS.has(pathname);
+  useRevealTranslatedPage();
+  useTranslatedTitle(t(pathname === "/login" ? "auth.title" : pageTitle(pathname)));
 
   useEffect(() => {
     if (isPublic || auth.status !== "anonymous") return;
@@ -79,12 +84,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return (
       <Splash>
         <div className="max-w-sm">
-          <p className="text-sm font-semibold">Cannot reach UniShield</p>
+          <p className="text-sm font-semibold">{t("shell.unreachableTitle")}</p>
           <p className="mt-1 text-sm text-muted-foreground">{auth.error}</p>
         </div>
         <Button variant="secondary" onClick={() => void auth.reload()}>
           <RotateCw />
-          Try again
+          {t("common.actions.tryAgain")}
         </Button>
       </Splash>
     );
@@ -110,6 +115,7 @@ function Workspace({
   onSignOut: () => Promise<void>;
   children: React.ReactNode;
 }) {
+  const { t } = useI18n();
   const collapsed = useSyncExternalStore(subscribeSidebar, readSidebarCollapsed, () => false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const monitoring = isMonitoring(user.role);
@@ -132,7 +138,7 @@ function Workspace({
       {/* Desktop sidebar */}
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-30 hidden border-r border-sidebar-border transition-[width] duration-200 lg:block",
+          "fixed inset-y-0 start-0 z-30 hidden border-e border-sidebar-border transition-[width] duration-200 lg:block",
           collapsed ? "w-[72px]" : "w-64",
         )}
       >
@@ -146,11 +152,11 @@ function Workspace({
 
       {/* Mobile drawer */}
       {mobileOpen && (
-        <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation">
+        <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label={t("shell.nav.navigation")}>
           <button
             type="button"
             className="absolute inset-0 animate-fade-in bg-black/50"
-            aria-label="Close navigation"
+            aria-label={t("shell.nav.closeNavigation")}
             onClick={() => setMobileOpen(false)}
           />
           <div className="relative h-full w-72 max-w-[85vw] animate-slide-up shadow-overlay">
@@ -164,9 +170,9 @@ function Workspace({
             <Button
               variant="ghost"
               size="icon-sm"
-              className="absolute top-4 right-3 text-sidebar-foreground hover:bg-sidebar-accent hover:text-white"
+              className="absolute top-4 end-3 text-sidebar-foreground hover:bg-sidebar-accent hover:text-white"
               onClick={() => setMobileOpen(false)}
-              aria-label="Close navigation"
+              aria-label={t("shell.nav.closeNavigation")}
             >
               <X />
             </Button>
@@ -174,30 +180,30 @@ function Workspace({
         </div>
       )}
 
-      <div className={cn("flex min-h-dvh flex-col transition-[padding] duration-200", collapsed ? "lg:pl-[72px]" : "lg:pl-64")}>
+      <div className={cn("flex min-h-dvh flex-col transition-[padding] duration-200", collapsed ? "lg:ps-[72px]" : "lg:ps-64")}>
         <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center gap-3 border-b border-border bg-background/80 px-4 backdrop-blur-md sm:px-6">
           <Button
             variant="ghost"
             size="icon"
-            className="-ml-1.5 lg:hidden"
+            className="-ms-1.5 lg:hidden"
             onClick={() => setMobileOpen(true)}
-            aria-label="Open navigation"
+            aria-label={t("shell.nav.openNavigation")}
           >
             <Menu />
           </Button>
           <Button
             variant="ghost"
             size="icon"
-            className="-ml-2 hidden lg:inline-flex"
+            className="-ms-2 hidden lg:inline-flex [&_svg]:rtl:-scale-x-100"
             onClick={() => setSidebarCollapsed(!collapsed)}
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={t(collapsed ? "shell.nav.expandSidebar" : "shell.nav.collapseSidebar")}
+            title={t(collapsed ? "shell.nav.expandSidebar" : "shell.nav.collapseSidebar")}
           >
             {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
           </Button>
-          <p className="truncate text-sm font-semibold">{pageTitle(pathname)}</p>
+          <p className="truncate text-sm font-semibold">{t(pageTitle(pathname))}</p>
 
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ms-auto flex items-center gap-2">
             {monitoring && <SystemStatus health={health.data} error={health.error} />}
             <UserMenu user={user} onSignOut={() => void onSignOut()} />
           </div>
@@ -212,17 +218,18 @@ function Workspace({
 }
 
 function NoAccess({ role }: { role: CurrentUser["role"] }) {
+  const { t } = useI18n();
   return (
     <div className="mx-auto flex max-w-md flex-col items-center py-20 text-center">
       <span className="grid size-12 place-items-center rounded-xl bg-surface-muted ring-1 ring-border">
         <Lock className="size-5 text-muted-foreground" aria-hidden="true" />
       </span>
-      <h1 className="mt-5 text-lg font-semibold">You don&apos;t have access to this page</h1>
+      <h1 className="mt-5 text-lg font-semibold">{t("shell.noAccess.title")}</h1>
       <p className="mt-1.5 text-sm text-muted-foreground">
-        Your role ({ROLE_LABELS[role]}) cannot open it. Ask an administrator if you need access.
+        {t("shell.noAccess.text", { role: t(roleLabel(role)) })}
       </p>
       <ButtonLink href="/" variant="secondary" className="mt-6">
-        Back to dashboard
+        {t("common.actions.backToDashboard")}
       </ButtonLink>
     </div>
   );

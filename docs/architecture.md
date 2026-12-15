@@ -2,7 +2,7 @@
 
 This document describes the system **as it is today** and the **target architecture** the rebuild is moving towards. It is updated as modules land.
 
-## Current architecture (v0.7.0)
+## Current architecture (v0.8.0)
 
 ```mermaid
 flowchart TB
@@ -37,7 +37,7 @@ flowchart TB
     HEALTH -.->|SELECT 1| DB
 
     subgraph WEB["Next.js frontend"]
-        P0[Sign-in · session gate · role-aware navigation]
+        P0[Sign-in · session gate · role-aware navigation · English / Urdu]
         P1[Dashboard — event summary, latest events, health]
         P2[Live monitoring — MJPEG with reconnect]
         P3[Review queue — filters, evidence, undo]
@@ -45,7 +45,7 @@ flowchart TB
         P5[Students · Users & access · My account]
     end
 
-    P0 -->|cookies + CSRF header| AUTH
+    P0 -->|cookies + CSRF + Accept-Language| AUTH
     P1 --> REST
     P1 --> HEALTH
     P2 --> MJPEG
@@ -60,7 +60,7 @@ flowchart TB
 | Package | Responsibility |
 | --- | --- |
 | `app/main.py` | `create_app(settings)` application factory. The lifespan applies pending migrations (backing up an existing SQLite file first), ensures the media folder exists, starts the video pipeline (when `UNISHIELD_CAMERA_ENABLED`) and stops it and disposes the engine on shutdown. Engine, session factory, settings and pipeline live on `app.state`, so tests can build isolated apps |
-| `app/core/` | `config.py` typed settings (`UNISHIELD_*` variables, `backend/.env`); `logging.py` text or JSON logs with request IDs; `middleware.py` request-ID, access-log and security-header middleware (unhandled exceptions become 500 responses); `errors.py` uniform error body `{detail, code, request_id}`; `security.py` Argon2id hashing, password policy and the JWT token service; `ratelimit.py` the sign-in failure limiter |
+| `app/core/` | `config.py` typed settings (`UNISHIELD_*` variables, `backend/.env`); `logging.py` text or JSON logs with request IDs; `middleware.py` request-ID, access-log and security-header middleware (unhandled exceptions become 500 responses); `errors.py` uniform error body `{detail, code, request_id}`; `security.py` Argon2id hashing, password policy and the JWT token service; `ratelimit.py` the sign-in failure limiter; `i18n.py` Urdu translations of error and validation messages, chosen by `Accept-Language` |
 | `app/db/` | Declarative base with a constraint naming convention, `UTCDateTime` and enum column types, engine and session factory (SQLite: foreign keys on, WAL, transactional DDL), `get_db`, the Alembic migrations and runner (`migrate.py`), the synthetic demo seed, and the `python -m app.db` CLI. See [database.md](database.md) |
 | `app/models/` | `User`, `RefreshToken`, `AuditEvent`, `Course`, `Enrollment`, `ClassSession`, `AttendanceRecord`, `Violation`, plus `StrEnum` value sets. Enums, uniqueness, ranges and cascades are enforced by the database |
 | `app/schemas/` | Pydantic request and response models, grouped by domain |

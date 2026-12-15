@@ -1,92 +1,125 @@
 import type { BadgeTone } from "@/components/ui/badge";
-import { ROLE_LABELS } from "@/lib/access";
+import { type MessageKeys, type Translate, tNow } from "@/i18n";
+import { EVERYONE, roleLabel } from "@/lib/access";
 import type { Role } from "@/lib/api";
 import type { AuditAction, AuditEvent } from "@/lib/types";
 
-export const AUDIT_ACTIONS: Record<AuditAction, { label: string; tone: BadgeTone }> = {
-  signed_in: { label: "Signed in", tone: "neutral" },
-  signed_out: { label: "Signed out", tone: "neutral" },
-  password_changed: { label: "Password changed", tone: "info" },
-  session_revoked: { label: "Device signed out", tone: "info" },
-  profile_updated: { label: "Profile updated", tone: "info" },
-  user_created: { label: "Account created", tone: "success" },
-  user_updated: { label: "Account updated", tone: "info" },
-  role_changed: { label: "Role changed", tone: "warning" },
-  user_deactivated: { label: "Account deactivated", tone: "danger" },
-  user_reactivated: { label: "Account reactivated", tone: "success" },
-  password_reset: { label: "Password reset", tone: "warning" },
+/** Message key and badge tone of each audit action: render with `t(AUDIT_ACTIONS[action].label)`. */
+export const AUDIT_ACTIONS: Record<AuditAction, { label: MessageKeys; tone: BadgeTone }> = {
+  signed_in: { label: "users.audit.action.signed_in", tone: "neutral" },
+  signed_out: { label: "users.audit.action.signed_out", tone: "neutral" },
+  password_changed: { label: "users.audit.action.password_changed", tone: "info" },
+  session_revoked: { label: "users.audit.action.session_revoked", tone: "info" },
+  profile_updated: { label: "users.audit.action.profile_updated", tone: "info" },
+  user_created: { label: "users.audit.action.user_created", tone: "success" },
+  user_updated: { label: "users.audit.action.user_updated", tone: "info" },
+  role_changed: { label: "users.audit.action.role_changed", tone: "warning" },
+  user_deactivated: { label: "users.audit.action.user_deactivated", tone: "danger" },
+  user_reactivated: { label: "users.audit.action.user_reactivated", tone: "success" },
+  password_reset: { label: "users.audit.action.password_reset", tone: "warning" },
 };
 
-const FIELD_LABELS: Record<string, string> = {
-  name: "Name",
-  email: "Email",
-  role: "Role",
-  gender: "Gender",
-  student_roll_no: "Roll number",
-  department: "Department",
-  semester: "Semester",
-  section: "Section",
-  is_active: "Active",
-  can_sign_in: "Can sign in",
+const FIELD_LABELS: Record<string, MessageKeys> = {
+  name: "users.audit.field.name",
+  email: "users.audit.field.email",
+  role: "users.audit.field.role",
+  gender: "users.audit.field.gender",
+  student_roll_no: "users.audit.field.student_roll_no",
+  department: "users.audit.field.department",
+  semester: "users.audit.field.semester",
+  section: "users.audit.field.section",
+  is_active: "users.audit.field.is_active",
+  can_sign_in: "users.audit.field.can_sign_in",
 };
 
-function formatValue(field: string, value: unknown): string {
-  if (value === null || value === undefined || value === "") return "none";
-  if (field === "role" && typeof value === "string" && value in ROLE_LABELS) return ROLE_LABELS[value as Role];
-  if (typeof value === "boolean") return value ? "yes" : "no";
-  return String(value);
+/**
+ * Wraps data (emails, roll numbers, names) in Unicode directional isolates, the plain-text
+ * equivalent of `<bdi>`, so Latin values keep their order inside an Urdu sentence.
+ */
+function isolate(text: string): string {
+  return `⁨${text}⁩`;
 }
 
-/** Short, human-readable lines describing what an audit event changed. */
-export function describeDetails(event: AuditEvent): string[] {
+function formatValue(field: string, value: unknown, t: Translate): string {
+  if (value === null || value === undefined || value === "") return t("common.state.none");
+  if (field === "role" && typeof value === "string" && EVERYONE.includes(value as Role)) {
+    return t(roleLabel(value as Role));
+  }
+  if (field === "gender" && (value === "male" || value === "female")) return t(`common.gender.${value}`);
+  if (typeof value === "boolean") return value ? t("common.state.yes") : t("common.state.no");
+  return isolate(String(value));
+}
+
+/**
+ * Short, human-readable lines describing what an audit event changed, in the interface
+ * language. Pass the `t` from `useI18n()` when rendering; it defaults to the current language.
+ */
+export function describeDetails(event: AuditEvent, t: Translate = tNow): string[] {
   const details = event.details ?? {};
   const lines: string[] = [];
-  for (const [field, value] of Object.entries(details)) {
-    if (field === "source") continue;
-    if (field === "sessions" && typeof value === "number") {
-      lines.push(value === 1 ? "1 device" : `${value} devices`);
+  for (const [key, value] of Object.entries(details)) {
+    if (key === "source") continue;
+    if (key === "sessions" && typeof value === "number") {
+      lines.push(t("users.audit.devices", { count: value }));
       continue;
     }
-    const label = FIELD_LABELS[field] ?? field.replaceAll("_", " ");
+    const labelKey = FIELD_LABELS[key];
+    // Fields the interface does not know yet: show the API's name as it is.
+    const field = labelKey ? t(labelKey) : isolate(key.replaceAll("_", " "));
     if (Array.isArray(value) && value.length === 2) {
-      lines.push(`${label}: ${formatValue(field, value[0])} → ${formatValue(field, value[1])}`);
+      lines.push(
+        t("users.audit.change", { field, from: formatValue(key, value[0], t), to: formatValue(key, value[1], t) }),
+      );
     } else {
-      lines.push(`${label}: ${formatValue(field, value)}`);
+      lines.push(t("users.audit.value", { field, value: formatValue(key, value, t) }));
     }
   }
-  if (details.source === "command line") lines.push("From the server command line");
+  if (details.source === "command line") lines.push(t("users.audit.fromCommandLine"));
   return lines;
 }
 
-/** "Chrome on Windows" style label for a browser user-agent string. */
-export function describeUserAgent(userAgent: string | null): { browser: string; system: string } {
-  if (!userAgent) return { browser: "Unknown browser", system: "unknown device" };
-  const ua = userAgent;
-  const browser = /Edg\//.test(ua)
-    ? "Microsoft Edge"
-    : /OPR\/|Opera/.test(ua)
-      ? "Opera"
-      : /Firefox\//.test(ua)
-        ? "Firefox"
-        : /Chrome\//.test(ua)
-          ? "Chrome"
-          : /Safari\//.test(ua)
-            ? "Safari"
-            : /python|httpx|curl|okhttp/i.test(ua)
-              ? "API client"
-              : "Browser";
-  const system = /Windows/.test(ua)
-    ? "Windows"
-    : /Android/.test(ua)
-      ? "Android"
-      : /iPhone|iPad/.test(ua)
-        ? "iOS"
-        : /Mac OS X|Macintosh/.test(ua)
-          ? "macOS"
-          : /CrOS/.test(ua)
-            ? "ChromeOS"
-            : /Linux/.test(ua)
-              ? "Linux"
-              : "unknown system";
-  return { browser, system };
+/**
+ * The browser and operating system of a user-agent string, plus a ready "Chrome on
+ * Windows" style `label` in the interface language. Product names (Chrome, Windows…)
+ * stay as they are; only the fallbacks are translated.
+ */
+export function describeUserAgent(
+  userAgent: string | null,
+  t: Translate = tNow,
+): { browser: string; system: string; label: string } {
+  let browser: string;
+  let system: string;
+  if (!userAgent) {
+    browser = t("users.device.unknownBrowser");
+    system = t("users.device.unknownSystem");
+  } else {
+    const ua = userAgent;
+    browser = /Edg\//.test(ua)
+      ? "Microsoft Edge"
+      : /OPR\/|Opera/.test(ua)
+        ? "Opera"
+        : /Firefox\//.test(ua)
+          ? "Firefox"
+          : /Chrome\//.test(ua)
+            ? "Chrome"
+            : /Safari\//.test(ua)
+              ? "Safari"
+              : /python|httpx|curl|okhttp/i.test(ua)
+                ? t("users.device.apiClient")
+                : t("users.device.browser");
+    system = /Windows/.test(ua)
+      ? "Windows"
+      : /Android/.test(ua)
+        ? "Android"
+        : /iPhone|iPad/.test(ua)
+          ? "iOS"
+          : /Mac OS X|Macintosh/.test(ua)
+            ? "macOS"
+            : /CrOS/.test(ua)
+              ? "ChromeOS"
+              : /Linux/.test(ua)
+                ? "Linux"
+                : t("users.device.otherSystem");
+  }
+  return { browser, system, label: t("users.device.label", { browser: isolate(browser), system: isolate(system) }) };
 }
