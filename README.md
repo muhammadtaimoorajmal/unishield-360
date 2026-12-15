@@ -6,6 +6,9 @@
 
 AI-powered campus platform: real-time uniform-compliance and policy monitoring with a custom-trained YOLOv8 detector, face-recognition attendance, and automated exam-eligibility tracking.
 
+[![CI](https://github.com/muhammadtaimoorajmal/unishield-360/actions/workflows/ci.yml/badge.svg)](https://github.com/muhammadtaimoorajmal/unishield-360/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/muhammadtaimoorajmal/unishield-360/actions/workflows/codeql.yml/badge.svg)](https://github.com/muhammadtaimoorajmal/unishield-360/actions/workflows/codeql.yml)
+[![Docker images](https://github.com/muhammadtaimoorajmal/unishield-360/actions/workflows/docker.yml/badge.svg)](https://github.com/muhammadtaimoorajmal/unishield-360/pkgs/container/unishield-360-backend)
 [![Status](https://img.shields.io/badge/status-active%20rebuild-orange)](docs/roadmap.md)
 [![Version](https://img.shields.io/github/v/release/muhammadtaimoorajmal/unishield-360?sort=semver&label=version)](https://github.com/muhammadtaimoorajmal/unishield-360/releases)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
@@ -56,7 +59,7 @@ Every rule is configurable per institution and can be switched off, and every ca
 | 🙂 **Face-recognition attendance** | Automatic attendance from classroom cameras, with an instructor review queue for low-confidence matches | ⚪ Planned (Modules 23–25) |
 | 🔐 **Authentication & roles** | Sign-in with Argon2id passwords, rotating refresh tokens in HttpOnly cookies, CSRF and brute-force protection; Admin / Faculty / Security / Student permissions on every endpoint ([details](docs/authentication.md)) | 🟢 Working (v0.4.0) |
 | ⚡ **Real-time alerts** | WebSocket push of new events to the dashboard | ⚪ Planned (Module 21) |
-| 🐳 **Containerized deployment** | Docker images published to GitHub Packages, one-command Compose stack | ⚪ Planned (Module 5) |
+| 🐳 **Containerized deployment** | Signed multi-architecture images on GitHub Packages; one-command Compose stack with PostgreSQL and an HTTPS-capable proxy ([guide](docs/deployment.md)) | 🟢 Working (v0.5.0) |
 
 ## 🏗 Architecture
 
@@ -123,20 +126,40 @@ unishield-360/
 ├── ml/                      Machine-learning workspace
 │   ├── weights/             Model weights (downloaded, not committed) + checksums
 │   └── tools/               Dataset collection utilities
-├── scripts/                 Developer utilities (e.g. weight download)
-├── docs/                    Product, architecture, authentication, database, roadmap, audit
-└── .github/                 Issue & pull-request templates
+├── deploy/                  Reverse-proxy configuration (Caddy)
+├── scripts/                 Developer utilities (weight download, dependency lock)
+├── docs/                    Product, architecture, deployment, authentication, database, roadmap, audit
+├── .github/                 CI, CodeQL, Docker publishing, Dependabot, issue & PR templates
+├── compose.yaml             The complete stack: proxy, web app, API, PostgreSQL
+└── .env.example             Settings for the Compose stack
 ```
 
 ## 🚀 Quick Start
 
-### Prerequisites
+### Option A · Docker (recommended)
+
+Runs the web app, API, PostgreSQL and a reverse proxy with one command. Requires Docker with Compose v2.
+
+```bash
+git clone https://github.com/muhammadtaimoorajmal/unishield-360.git
+cd unishield-360
+cp .env.example .env          # set UNISHIELD_SECRET_KEY and POSTGRES_PASSWORD
+docker compose up -d
+docker compose exec backend python -m app.db seed      # demo data, or: create-admin
+```
+
+Open **http://localhost:8080**. Production setup (HTTPS, IP cameras, backups) is described in the [deployment guide](docs/deployment.md).
+
+### Option B · From source (development, USB webcam)
+
+
+#### Prerequisites
 
 - **Python** 3.12+ (developed on 3.13)
 - **Node.js** 20+ and npm
 - Optional: a webcam or video source (set `UNISHIELD_CAMERA_ENABLED=false` to run without one)
 
-### 1. Clone and download the model
+#### 1. Clone and download the model
 
 ```bash
 git clone https://github.com/muhammadtaimoorajmal/unishield-360.git
@@ -144,7 +167,7 @@ cd unishield-360
 python scripts/download_weights.py        # fetches + verifies ml/weights/unishield-yolov8n.onnx
 ```
 
-### 2. Backend
+#### 2. Backend
 
 ```bash
 cd backend
@@ -172,7 +195,7 @@ The database schema is created and migrated automatically on startup (Alembic). 
 
 Configuration is read from `UNISHIELD_*` environment variables or `backend/.env`; every option is listed in [`backend/.env.example`](backend/.env.example). Health checks are served at `/health/live` and `/health/ready`. See the [backend README](backend/README.md) for details and for running the tests.
 
-### 3. Frontend
+#### 3. Frontend
 
 ```bash
 cd frontend
@@ -202,7 +225,7 @@ The rebuild is split into **6 phases and 30 modules**. Every module is a tagged 
 
 | Phase | Modules | Focus | Status |
 | --- | --- | --- | --- |
-| 1 · Foundation | 1 – 6 | Repository, backend architecture, database & migrations, auth, CI/CD & Docker, frontend redesign foundation | 🔄 In progress (Modules 1–4 ✅) |
+| 1 · Foundation | 1 – 6 | Repository, backend architecture, database & migrations, auth, CI/CD & Docker, frontend redesign foundation | 🔄 In progress (Modules 1–5 ✅) |
 | 2 · Academic core | 7 – 12 | People, semesters & timetables, enrollment, attendance, eligibility, reports | ⏳ |
 | 3 · AI / ML | 13 – 17 | Reproducible training, class taxonomy & evaluation, ONNX Runtime inference, ByteTrack, camera workers | ⏳ |
 | 4 · Policies & real-time | 18 – 22 | Uniform & proximity engines, evidence pipeline, WebSocket alerts, monitoring & review UI | ⏳ |

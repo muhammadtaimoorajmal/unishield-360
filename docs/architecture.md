@@ -2,7 +2,7 @@
 
 This document describes the system **as it is today** and the **target architecture** the rebuild is moving towards. It is updated as modules land.
 
-## Current architecture (v0.4.0)
+## Current architecture (v0.5.0)
 
 ```mermaid
 flowchart TB
@@ -79,6 +79,19 @@ flowchart TB
 - Each processed frame is JPEG-encoded once and published through a condition variable. Every MJPEG viewer waits for the next new frame instead of polling.
 - Events are rate-limited per track and type by `UNISHIELD_VIOLATION_COOLDOWN_SECONDS`. Snapshots are written after all overlays are drawn, with collision-free file names.
 - `GET /health/ready` reports the database (including its schema revision), model and camera states; it returns 503 only when the database is unreachable or not migrated.
+
+### Deployment
+
+The backend and the web app are shipped as container images and run behind a Caddy reverse proxy that serves both on one origin, with PostgreSQL as the database. See [deployment.md](deployment.md) for the topology, configuration and operations.
+
+### Build and quality pipeline
+
+| Workflow | Runs on | What it does |
+| --- | --- | --- |
+| `ci.yml` | every push and pull request | Backend: Ruff, `alembic check`, the test suite on Python 3.13 with locked dependencies (SQLite and PostgreSQL 17) and on Python 3.12 with the newest allowed dependencies; frontend: type-check, lint (zero warnings), production build; Compose file validation |
+| `docker.yml` | `main`, version tags, pull requests touching the images | Builds both images; pushes `edge` from `main` and `X.Y.Z`, `X.Y`, `latest` (amd64 + arm64) from tags, with SBOM and build-provenance attestations |
+| `codeql.yml` | every push and pull request, weekly | Security analysis of the Python, TypeScript and workflow code |
+| Dependabot | weekly | Grouped updates for pip, npm, GitHub Actions, Docker base images and Compose images |
 
 ### Known structural limitations
 

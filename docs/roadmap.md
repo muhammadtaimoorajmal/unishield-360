@@ -14,7 +14,7 @@ What the finished product must do, including the gender-mixing, men-only uniform
 | 2 | Backend architecture | `app/` package, application factory, typed settings and `.env`, structured logging, error handling, lifespan management, health checks | ✅ `v0.2.0` |
 | 3 | Database redesign | Constraints and enums enforced in the schema, Alembic migrations with automatic upgrade of prototype databases, PostgreSQL-ready models, synthetic seed data | ✅ `v0.3.0` |
 | 4 | Authentication & roles | Argon2id passwords, JWT access tokens with rotating refresh tokens in HttpOnly cookies, CSRF protection, brute-force limiting, Admin / Faculty / Security / Student permissions on every endpoint, authenticated evidence media, sign-in screen | ✅ `v0.4.0` |
-| 5 | Quality gates & CI/CD | pytest + coverage, Ruff, mypy, ESLint, GitHub Actions, Dependabot, Docker images published to GitHub Packages | ⏳ |
+| 5 | Quality gates & CI/CD | GitHub Actions CI (SQLite and PostgreSQL, two Python versions, frontend type-check/lint/build), CodeQL, Dependabot, hash-locked dependencies, Docker images with SBOM and provenance on GitHub Packages, Compose stack with reverse proxy | ✅ `v0.5.0` |
 | 6 | Frontend foundation | Complete visual redesign: design system, Tailwind CSS, component library, app shell, theming, login screens, typed API client | ⏳ |
 
 ## Phase 2 — Academic core

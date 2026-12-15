@@ -4,6 +4,40 @@ import { apiFetch } from '@/lib/api';
 import styles from './Attendance.module.css';
 
 // --- TYPES ---
+type ScheduleSlot = { day_of_week: string; start_time: string; end_time: string };
+
+type CourseForm = {
+  course_code: string;
+  name: string;
+  type: string;
+  gender_allocation: string;
+  theory_credit_hours: number;
+  lab_credit_hours: number;
+  theory_weekly_hours: number;
+  lab_weekly_hours: number;
+  semester_weeks: number;
+  semester_name: string;
+  start_date: string;
+  instructor: string;
+  theory_schedule: ScheduleSlot[];
+  lab_schedule: ScheduleSlot[];
+};
+
+/** One course row of GET /students/{id}/summary. */
+type CourseSummary = {
+  course: string;
+  course_code: string;
+  instructor: string;
+  total_conducted: number;
+  attended: number;
+  absent: number;
+  percentage: number;
+  eligibility: string;
+  pending_sessions: number;
+};
+
+type TrackingRow = { student: User; summary: CourseSummary };
+
 type Course = {
   id: number;
   course_code: string;
@@ -16,6 +50,10 @@ type Course = {
   semester_name: string;
   start_date: string;
   instructor: string;
+  theory_credit_hours: number;
+  lab_credit_hours: number;
+  theory_schedule: ScheduleSlot[];
+  lab_schedule: ScheduleSlot[];
 };
 
 type User = {
@@ -61,13 +99,12 @@ export default function MasterAttendanceDashboard() {
   const [courseSessions, setCourseSessions] = useState<SessionRecord[]>([]);
   const [selectedSessionId, setSelectedSessionId] = useState<number | null>(null);
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [trackingData, setTrackingData] = useState<any[]>([]);
+  const [trackingData, setTrackingData] = useState<TrackingRow[]>([]);
   const [trackingTab, setTrackingTab] = useState<'theory' | 'lab'>('theory');
   const [trackingSearch, setTrackingSearch] = useState('');
 
   // Forms
-  const [courseForm, setCourseForm] = useState<any>({
+  const [courseForm, setCourseForm] = useState<CourseForm>({
     course_code: '', name: '', type: 'theory', gender_allocation: 'mixed',
     theory_credit_hours: 3, lab_credit_hours: 0,
     theory_weekly_hours: 3, lab_weekly_hours: 0, semester_weeks: 16,
@@ -124,19 +161,18 @@ export default function MasterAttendanceDashboard() {
         for (const s of students) {
           const sumRes = await apiFetch(`/api/v1/attendance_module/students/${s.id}/summary`);
           if (sumRes.ok) {
-            const data = await sumRes.json();
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const data: { courses: CourseSummary[] } = await sumRes.json();
             if (activeCourse?.type === 'combined') {
-              const theorySummary = data.courses.find((c: any) => c.course_code === activeCourse.course_code + '-T');
+              const theorySummary = data.courses.find(c => c.course_code === activeCourse.course_code + '-T');
               if (theorySummary && (s.enrollment_type === 'both' || s.enrollment_type === 'theory')) {
                 tracking.push({ student: s, summary: theorySummary });
               }
-              const labSummary = data.courses.find((c: any) => c.course_code === activeCourse.course_code + '-L');
+              const labSummary = data.courses.find(c => c.course_code === activeCourse.course_code + '-L');
               if (labSummary && (s.enrollment_type === 'both' || s.enrollment_type === 'lab')) {
                 tracking.push({ student: s, summary: labSummary });
               }
             } else {
-              const courseSummary = data.courses.find((c: any) => c.course_code === activeCourse?.course_code);
+              const courseSummary = data.courses.find(c => c.course_code === activeCourse?.course_code);
               if (courseSummary) {
                 tracking.push({ student: s, summary: courseSummary });
               }
@@ -194,9 +230,9 @@ export default function MasterAttendanceDashboard() {
   const removeScheduleRow = (type: 'theory' | 'lab', index: number) => {
     const newForm = { ...courseForm };
     if (type === 'theory') {
-      newForm.theory_schedule = newForm.theory_schedule.filter((_: any, i: number) => i !== index);
+      newForm.theory_schedule = newForm.theory_schedule.filter((_, i) => i !== index);
     } else {
-      newForm.lab_schedule = newForm.lab_schedule.filter((_: any, i: number) => i !== index);
+      newForm.lab_schedule = newForm.lab_schedule.filter((_, i) => i !== index);
     }
     setCourseForm(newForm);
   };
@@ -451,7 +487,7 @@ export default function MasterAttendanceDashboard() {
                     <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
                     Theory Timetable Configuration
                   </h3>
-                  {(courseForm.theory_schedule || []).map((schedule: any, idx: number) => (
+                  {(courseForm.theory_schedule || []).map((schedule, idx) => (
                     <div key={`theory-${idx}`} style={{ display: 'flex', gap: '1rem', marginBottom: '1rem', alignItems: 'flex-end' }}>
                       <div className={styles.inputGroup} style={{ flex: 1 }}>
                         <label className={styles.label}>Class {idx + 1} Day</label>
@@ -489,7 +525,7 @@ export default function MasterAttendanceDashboard() {
                       <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"></path></svg>
                       Lab Timetable Configuration
                     </h3>
-                    {(courseForm.lab_schedule || []).map((schedule: any, idx: number) => (
+                    {(courseForm.lab_schedule || []).map((schedule, idx) => (
                       <div key={`lab-${idx}`} style={{ display: 'flex', gap: '1rem', marginBottom: '1rem', alignItems: 'flex-end' }}>
                         <div className={styles.inputGroup} style={{ flex: 1 }}>
                           <label className={`${styles.label} ${styles.labelPurple}`}>Lab {idx + 1} Day</label>
@@ -542,7 +578,12 @@ export default function MasterAttendanceDashboard() {
                   <button onClick={(e) => { 
                     e.stopPropagation();
                     setEditingCourseId(course.id);
-                    setCourseForm({ ...course, start_date: course.start_date.split('T')[0] } as any);
+                    setCourseForm({
+                      ...course,
+                      semester_name: course.semester_name ?? '',
+                      instructor: course.instructor ?? '',
+                      start_date: (course.start_date ?? '').split('T')[0],
+                    });
                     setShowAddCourse(true);
                   }} style={{ background: 'none', border: 'none', color: '#60a5fa', cursor: 'pointer', padding: 0 }} title="Edit Course">
                     <svg style={{width:'1.25rem', height:'1.25rem'}} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
@@ -574,7 +615,7 @@ export default function MasterAttendanceDashboard() {
             <div className={styles.emptyState}>
               <svg className={styles.emptyIcon} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path></svg>
               <h3 className={styles.emptyTitle}>No Courses Found</h3>
-              <p className={styles.emptyDesc}>Click "Add New Course" to generate your first 16-week attendance schedule.</p>
+              <p className={styles.emptyDesc}>Click &ldquo;Add New Course&rdquo; to generate your first 16-week attendance schedule.</p>
             </div>
           )}
         </div>
@@ -702,7 +743,7 @@ export default function MasterAttendanceDashboard() {
                 </div>
                 <div className={styles.listScroll}>
                   {(() => {
-                    const groupedSessions: { [key: number]: any[] } = {};
+                    const groupedSessions: { [key: number]: SessionRecord[] } = {};
                     if (activeCourse && activeCourse.start_date) {
                       const startDate = new Date(activeCourse.start_date);
                       const startDay = startDate.getDay();
@@ -765,7 +806,7 @@ export default function MasterAttendanceDashboard() {
           ) : (
             <div className={styles.focusViewContainer}>
               {(() => {
-                const activeSession = courseSessions.find((s: any) => s.id === selectedSessionId);
+                const activeSession = courseSessions.find(s => s.id === selectedSessionId);
                 const isCompleted = activeSession?.status === 'completed';
                 
                 return (

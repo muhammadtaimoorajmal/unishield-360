@@ -19,26 +19,29 @@ export default function ViolationsPage() {
   const [violations, setViolations] = useState<Violation[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const fetchViolations = async () => {
-    try {
-      const res = await apiFetch('/api/v1/violations');
-      if (res.ok) {
-        const data: Violation[] = await res.json();
-        // This page is the review queue: only events still awaiting a decision.
-        setViolations(data.filter(v => v.status === 'pending'));
-      }
-    } catch (error) {
-      console.error("Failed to fetch violations", error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    fetchViolations();
-    // Poll every 5 seconds for new violations
-    const interval = setInterval(fetchViolations, 5000);
-    return () => clearInterval(interval);
+    let active = true;
+    const load = async () => {
+      try {
+        const res = await apiFetch('/api/v1/violations');
+        if (res.ok && active) {
+          const data: Violation[] = await res.json();
+          // This page is the review queue: only events still awaiting a decision.
+          setViolations(data.filter(v => v.status === 'pending'));
+        }
+      } catch (error) {
+        console.error("Failed to fetch violations", error);
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void load();
+    // Poll every 5 seconds for new violations (push updates arrive in Module 21).
+    const interval = setInterval(() => void load(), 5000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
   }, []);
 
   const handleAction = async (id: number, status: string) => {
@@ -86,6 +89,8 @@ export default function ViolationsPage() {
                   Conf: {v.confidence_score == null ? '--' : (v.confidence_score * 100).toFixed(0)}%
                 </div>
                 {v.snapshot_url ? (
+                  // Evidence needs the session cookie; next/image would fetch it server-side without one.
+                  // eslint-disable-next-line @next/next/no-img-element
                   <img 
                     src={apiUrl(v.snapshot_url)} 
                     alt="Violation Snapshot" 

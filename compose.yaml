@@ -1,0 +1,83 @@
+# UniShield 360: the complete stack in one command.
+#
+#   cp .env.example .env        # then set UNISHIELD_SECRET_KEY and POSTGRES_PASSWORD
+#   docker compose up -d        # pulls the published images (or builds them locally)
+#   docker compose exec backend python -m app.db create-admin --email you@university.edu
+#
+# Open http://localhost:8080. See docs/deployment.md for production, HTTPS and cameras.
+
+name: unishield
+
+services:
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "${UNISHIELD_HTTP_PORT:-8080}:80"
+      - "${UNISHIELD_HTTPS_PORT:-8443}:443"
+    environment:
+      UNISHIELD_SITE_ADDRESS: ${UNISHIELD_SITE_ADDRESS:-:80}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+
+  frontend:
+    image: ${UNISHIELD_IMAGE_REGISTRY:-ghcr.io/muhammadtaimoorajmal}/unishield-360-frontend:${UNISHIELD_VERSION:-latest}
+    build:
+      context: ./frontend
+    restart: unless-stopped
+
+  backend:
+    image: ${UNISHIELD_IMAGE_REGISTRY:-ghcr.io/muhammadtaimoorajmal}/unishield-360-backend:${UNISHIELD_VERSION:-latest}
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    environment:
+      UNISHIELD_ENVIRONMENT: production
+      UNISHIELD_SECRET_KEY: ${UNISHIELD_SECRET_KEY:?Set UNISHIELD_SECRET_KEY in .env (see .env.example)}
+      UNISHIELD_DATABASE_URL: postgresql+psycopg://unishield:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/unishield
+      # The public address of the web app: used for the WebSocket origin check.
+      UNISHIELD_CORS_ORIGINS: ${UNISHIELD_PUBLIC_URL:-http://localhost:8080}
+      # Secure cookies need HTTPS; browsers also accept them on http://localhost.
+      UNISHIELD_COOKIE_SECURE: ${UNISHIELD_COOKIE_SECURE:-true}
+      UNISHIELD_CAMERA_ENABLED: ${UNISHIELD_CAMERA_ENABLED:-false}
+      UNISHIELD_CAMERA_ID: ${UNISHIELD_CAMERA_ID:-camera-1}
+      UNISHIELD_CAMERA_SOURCE: ${UNISHIELD_CAMERA_SOURCE:-0}
+      UNISHIELD_CAMERA_MIRROR: ${UNISHIELD_CAMERA_MIRROR:-false}
+      UNISHIELD_LOG_LEVEL: ${UNISHIELD_LOG_LEVEL:-INFO}
+      # Only the proxy can reach the backend (it publishes no port), so its
+      # X-Forwarded-For header is trusted for the real client address.
+      FORWARDED_ALLOW_IPS: "*"
+    volumes:
+      - media:/data/media
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: unishield
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: unishield
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U unishield -d unishield"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pgdata:
+  media:
+  caddy-data:
+  caddy-config:

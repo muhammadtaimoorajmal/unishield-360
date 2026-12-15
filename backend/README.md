@@ -140,6 +140,18 @@ Every error response has the same shape, and every response carries an `X-Reques
 | 422 | `validation_error` | Request body, path or query failed validation; `detail` lists the errors |
 | 500 | `internal_error` | Unhandled exception (logged with the request ID) |
 
+## Docker
+
+The image is built from the repository root (it bundles the verified model):
+
+```bash
+docker build -f backend/Dockerfile -t unishield-backend .
+```
+
+It installs the hash-checked dependencies in [`requirements.lock`](requirements.lock), runs as an unprivileged user, keeps data in `/data`, and reports its health through `/health/live`. The complete stack (proxy, web app, API, PostgreSQL) is described in the [deployment guide](../docs/deployment.md).
+
+`requirements.lock` is generated on Linux with the image's Python version. After changing dependencies in `pyproject.toml`, regenerate it with `python scripts/lock_backend.py` (from the repository root; needs Docker). CI fails if the lock no longer installs.
+
 ## Quality checks
 
 ```bash
@@ -150,6 +162,14 @@ ruff format --check .     # formatting
 alembic check             # models and migrations agree (after alembic upgrade head)
 ```
 
+To run the API tests against PostgreSQL, point `UNISHIELD_TEST_DATABASE_URL` at a **throwaway** database (it is wiped), for example one started with `docker run -d -p 55432:5432 -e POSTGRES_USER=unishield -e POSTGRES_PASSWORD=unishield -e POSTGRES_DB=unishield_test postgres:17-alpine`:
+
+```bash
+UNISHIELD_TEST_DATABASE_URL=postgresql+psycopg://unishield:unishield@localhost:55432/unishield_test pytest
+```
+
+CI runs the suite on SQLite and on PostgreSQL 17.
+
 Tests that need the real model weights use the `requires_model` marker and are skipped automatically when the weights have not been downloaded.
 
 ## Known limitations
@@ -157,6 +177,5 @@ Tests that need the real model weights use the `requires_model` marker and are s
 These are tracked in the [project audit](../docs/project-audit.md) and fixed in later modules:
 
 - The sign-in rate limiter is kept in memory per process; it becomes shared (Redis) in Module 21.
-- PostgreSQL is verified manually (migrations, schema comparison, a live server run); automated PostgreSQL tests run in CI from Module 5.
 - The detector's garment classes (`Civilian`, `Formal`, `Org Shirt`, `Uniform`) are detected but do not drive policy until the class taxonomy is settled in Module 14.
 - Editing a course regenerates its sessions and discards marked attendance (Module 8).

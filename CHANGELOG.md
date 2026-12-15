@@ -6,6 +6,36 @@ Each `0.N.0` release corresponds to roadmap module *N* (see [`docs/roadmap.md`](
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-15 · Module 5: Quality gates, CI/CD & Docker
+
+### Added
+
+- **Continuous integration** (`.github/workflows/ci.yml`) on every push and pull request:
+  - Backend: Ruff lint and format check, `alembic check`, and the full test suite with coverage, on Python 3.13 with the locked dependencies against SQLite and PostgreSQL 17, and on Python 3.12 with the newest allowed dependencies.
+  - Frontend: type-check, ESLint with zero warnings allowed, and a production build.
+  - Validation of the Compose file.
+- **Container images** for the API and the web app, published to the GitHub Container Registry by `.github/workflows/docker.yml`:
+  - `edge` from `main`; `X.Y.Z`, `X.Y` and `latest` from release tags (`linux/amd64` and `linux/arm64`).
+  - An SBOM, build provenance and a signed attestation for every pushed image.
+  - Both images run as unprivileged users and include health checks. The API image bundles the checksum-verified detector model.
+- **One-command deployment** (`compose.yaml`): a Caddy reverse proxy serving the web app and the API on one origin (with automatic HTTPS when given a domain name), the web app, the API and PostgreSQL 17, with persistent volumes. Only the proxy publishes ports. Configured through `.env` (see `.env.example`).
+- [`docs/deployment.md`](docs/deployment.md): quick start, production (HTTPS, version pinning), IP cameras, backups and restore, configuration reference.
+- **CodeQL** security analysis of the Python, TypeScript and workflow code on every push and weekly.
+- **Dependabot**: weekly grouped updates for pip, npm, GitHub Actions, Docker base images and Compose images.
+- **Hash-locked backend dependencies** (`backend/requirements.lock`, 37 packages), resolved on Linux by `scripts/lock_backend.py`.
+- `UNISHIELD_TEST_DATABASE_URL` runs the API test suite against PostgreSQL; all 231 tests pass on both databases.
+- `npm run typecheck`; README badges for CI, CodeQL and the image build.
+
+### Changed
+
+- The web app builds as a Next.js standalone server, without the `X-Powered-By` header.
+- Health-probe requests are logged at DEBUG level, so container health checks do not flood the access log.
+- `npm run lint` fails on any warning.
+
+### Fixed
+
+- All 14 ESLint errors in the web app (A-21): the attendance page uses real types instead of `any`, and the violations page polls without cascading renders.
+
 ## [0.4.0] — 2026-12-15 · Module 4: Authentication & roles
 
 ### Added
@@ -133,7 +163,8 @@ Each `0.N.0` release corresponds to roadmap module *N* (see [`docs/roadmap.md`](
 - Obsolete scripts: a broken seed script, an ad-hoc migration, scratch test scripts and an empty `test.db`.
 - Orphaned bytecode from deleted classifiers and unused `create-next-app` assets.
 
-[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.1.0...v0.2.0

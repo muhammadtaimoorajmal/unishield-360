@@ -1,0 +1,11 @@
+# Build context for backend/Dockerfile (the repository root). Allow-list: only what
+# the image needs is sent to Docker; local databases, virtual environments, weights,
+# captures and secrets never leave the machine.
+*
+!backend/app/
+!backend/pyproject.toml
+!backend/README.md
+!backend/requirements.lock
+!scripts/download_weights.py
+**/__pycache__
+**/*.pyc

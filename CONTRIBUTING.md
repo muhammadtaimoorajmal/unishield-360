@@ -32,7 +32,9 @@ ruff format --check .
 
 Every new endpoint must declare who may call it (`require_roles(...)` or `CurrentUser` from `app/api/deps.py`) and get a row in the permission matrix in `tests/test_rbac.py` and [docs/authentication.md](docs/authentication.md). In tests, the `client` fixture is signed in as an administrator, `client_as(Role.X)` gives any role, and `anon` is not signed in.
 
-For the frontend, run `npx tsc --noEmit` and `npm run lint` from `frontend/`, and call the API only through `src/lib/api.ts`.
+For the frontend, run `npm run typecheck` and `npm run lint` (zero warnings allowed) from `frontend/`, and call the API only through `src/lib/api.ts`.
+
+Every push and pull request runs the same checks in GitHub Actions, plus the backend tests on PostgreSQL, CodeQL and a Docker build; a pull request needs them green. If you change backend dependencies in `pyproject.toml`, regenerate `backend/requirements.lock` with `python scripts/lock_backend.py` (needs Docker).
 
 Use `python -m app.db seed` for demo data; never commit or share real student data. Every model change needs an Alembic migration. Follow the workflow in [docs/database.md](docs/database.md#writing-a-new-migration), which ends with `alembic check` reporting no differences.
 

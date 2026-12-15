@@ -69,7 +69,11 @@ class RequestContextMiddleware:
             await response(scope, receive, send_wrapper)
         finally:
             elapsed_ms = (time.perf_counter() - start) * 1000
-            logger.info(
+            # Health probes run every few seconds; keep them out of the default log.
+            path = scope.get("path", "")
+            level = logging.DEBUG if path.startswith("/health/") else logging.INFO
+            logger.log(
+                level,
                 "%s %s -> %s (%.1f ms)",
                 scope.get("method"),
                 scope.get("path"),

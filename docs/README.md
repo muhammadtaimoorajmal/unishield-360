@@ -3,6 +3,7 @@
 | Document | Description |
 | --- | --- |
 | [Product definition](product.md) | What UniShield 360 must do: gender-mixing and uniform policies, face-recognition attendance, roles, performance targets |
+| [Deployment](deployment.md) | Docker images, the Compose stack, HTTPS, cameras, backups and upgrades |
 | [Authentication](authentication.md) | Roles and permissions, sign-in and token design, CSRF, brute-force protection, production checklist |
 | [Architecture](architecture.md) | Current system design and the target architecture for v1.0.0 |
 | [Roadmap](roadmap.md) | The 30-module rebuild plan, release conventions and status |

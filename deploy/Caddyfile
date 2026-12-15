@@ -1,0 +1,44 @@
+# UniShield 360 reverse proxy.
+#
+# Serves the web app and the API on ONE origin, so session cookies, CSRF and the
+# live-alerts WebSocket work without any cross-origin configuration:
+#
+#   /api/*, /ws/*, /health/*, /docs, /openapi.json  ->  backend (FastAPI)
+#   everything else                                 ->  frontend (Next.js)
+#
+# UNISHIELD_SITE_ADDRESS is ":80" (plain HTTP) by default. Set it to a domain name,
+# e.g. "unishield.university.edu", and Caddy obtains and renews a TLS certificate
+# automatically (ports 80 and 443 must be reachable from the internet), or use
+# "unishield.university.edu { tls internal }"-style settings for internal networks.
+
+{
+	admin off
+}
+
+{$UNISHIELD_SITE_ADDRESS::80} {
+	@backend path /api/* /ws/* /health/* /docs /docs/* /redoc /openapi.json
+	handle @backend {
+		reverse_proxy backend:8000 {
+			# Pass every chunk through immediately: the live camera stream is a
+			# never-ending MJPEG response.
+			flush_interval -1
+		}
+	}
+
+	handle {
+		encode zstd gzip
+		reverse_proxy frontend:3000
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+		-X-Powered-By
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

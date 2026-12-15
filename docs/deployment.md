@@ -1,0 +1,119 @@
+# Deployment
+
+UniShield 360 ships as two container images, published to the GitHub Container Registry for every release, plus a Compose file that runs the complete stack:
+
+| Image | Contents |
+| --- | --- |
+| `ghcr.io/muhammadtaimoorajmal/unishield-360-backend` | FastAPI API, pinned and hash-checked dependencies, the verified detector model. Runs as an unprivileged user; data in `/data` |
+| `ghcr.io/muhammadtaimoorajmal/unishield-360-frontend` | Next.js web app (standalone server). Runs as an unprivileged user |
+
+Tags: `latest` and `X.Y.Z` / `X.Y` for releases (multi-architecture: `linux/amd64` and `linux/arm64`), `edge` for the newest `main` build, and `sha-<commit>` for every build. Release images carry an SBOM and signed build provenance.
+
+```mermaid
+flowchart LR
+    U[Browser] -->|HTTP / HTTPS| P["proxy<br/>Caddy"]
+    P -->|"/api · /ws · /health · /docs"| B["backend<br/>FastAPI + video pipeline"]
+    P -->|everything else| F["frontend<br/>Next.js"]
+    B --> D[("db<br/>PostgreSQL 17")]
+    B --> M[["media volume<br/>evidence images"]]
+    C["IP cameras<br/>RTSP / HTTP"] --> B
+```
+
+The proxy serves the web app and the API on **one origin**. Session cookies, CSRF protection and the live-alerts WebSocket therefore need no cross-origin configuration. Only the proxy publishes ports; the backend and the database are reachable only inside the Compose network.
+
+## Quick start
+
+Requirements: Docker with Compose v2 (Docker Desktop on Windows and macOS).
+
+```bash
+git clone https://github.com/muhammadtaimoorajmal/unishield-360.git
+cd unishield-360
+cp .env.example .env
+```
+
+Edit `.env` and set the two secrets:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"   # UNISHIELD_SECRET_KEY
+python -c "import secrets; print(secrets.token_urlsafe(24))"   # POSTGRES_PASSWORD
+```
+
+Then start the stack and create the first administrator:
+
+```bash
+docker compose up -d
+docker compose exec backend python -m app.db create-admin --email you@university.edu --name "Your Name"
+```
+
+Open **http://localhost:8080** and sign in. The database schema is created on the first start.
+
+For a demonstration with fictional data, run `docker compose exec backend python -m app.db seed` instead of `create-admin`. It creates the demo accounts listed in [authentication.md](authentication.md#demo-accounts). Never seed a production installation.
+
+To build the images from source instead of pulling them, run `docker compose up -d --build`.
+
+## Production
+
+1. **Domain and HTTPS.** Point a DNS name at the server and set in `.env`:
+
+   ```dotenv
+   UNISHIELD_SITE_ADDRESS=unishield.university.edu
+   UNISHIELD_PUBLIC_URL=https://unishield.university.edu
+   UNISHIELD_HTTP_PORT=80
+   UNISHIELD_HTTPS_PORT=443
+   ```
+
+   Caddy obtains and renews a certificate automatically when ports 80 and 443 are reachable from the internet. For campus-internal names, mount the institution's certificate into the proxy and adapt `deploy/Caddyfile` (`tls /path/cert.pem /path/key.pem`).
+
+2. **Secrets.** Keep `.env` readable only by the service account. Changing `UNISHIELD_SECRET_KEY` signs everybody out; changing `POSTGRES_PASSWORD` after the first start requires changing it inside PostgreSQL too.
+
+3. **Pin a version.** Set `UNISHIELD_VERSION=0.5.0` (or later) instead of `latest`, and upgrade deliberately: `docker compose pull && docker compose up -d`. Migrations run automatically when the backend starts.
+
+4. **Backups.** Back up the database and the evidence images regularly:
+
+   ```bash
+   docker compose exec -T db pg_dump -U unishield -Fc unishield > unishield-$(date +%F).dump
+   docker run --rm -v unishield_media:/media -v "$PWD":/backup alpine \
+     tar czf /backup/media-$(date +%F).tar.gz -C /media .
+   ```
+
+   Restore a dump with `docker compose exec -T db pg_restore -U unishield -d unishield --clean < file.dump`.
+
+5. **Logs.** All services log to standard output (the backend and the proxy as JSON): `docker compose logs -f backend`.
+
+## Cameras
+
+The video pipeline runs in the backend container. Containers cannot open a laptop's USB webcam on Windows or macOS, so in Docker use **IP cameras**:
+
+```dotenv
+UNISHIELD_CAMERA_ENABLED=true
+UNISHIELD_CAMERA_ID=main-gate
+UNISHIELD_CAMERA_SOURCE=rtsp://user:password@192.168.1.50:554/stream1
+```
+
+On Linux hosts a USB camera can be passed through by adding `devices: ["/dev/video0:/dev/video0"]` to the backend service and setting `UNISHIELD_CAMERA_SOURCE=0`.
+
+For a development machine with a webcam, run the backend natively (see the [README](../README.md#-quick-start)). Several cameras per installation and dedicated video workers arrive in Module 17.
+
+## Configuration reference
+
+The Compose settings are documented in [`.env.example`](../.env.example). Every backend setting (`UNISHIELD_*`) is listed in [`backend/.env.example`](../backend/.env.example) and can be added to the backend service's `environment` in `compose.yaml`.
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `UNISHIELD_SECRET_KEY` | — (required) | Token-signing key |
+| `POSTGRES_PASSWORD` | — (required) | Database password |
+| `UNISHIELD_PUBLIC_URL` | `http://localhost:8080` | Address users open; checked on WebSocket connections |
+| `UNISHIELD_SITE_ADDRESS` | `:80` | Proxy address: `:80`, or a domain for automatic HTTPS |
+| `UNISHIELD_HTTP_PORT` / `UNISHIELD_HTTPS_PORT` | `8080` / `8443` | Host ports of the proxy |
+| `UNISHIELD_COOKIE_SECURE` | `true` | HTTPS-only cookies (browsers accept them on `http://localhost`) |
+| `UNISHIELD_CAMERA_ENABLED` / `_SOURCE` / `_ID` | `false` / `0` / `camera-1` | Video source |
+| `UNISHIELD_IMAGE_REGISTRY` / `UNISHIELD_VERSION` | `ghcr.io/muhammadtaimoorajmal` / `latest` | Which images to run |
+
+## Building images yourself
+
+```bash
+docker build -f backend/Dockerfile -t unishield-backend .        # from the repository root
+docker build -t unishield-frontend frontend
+```
+
+The web app calls the API on its own origin by default. To serve the API from a different address, build the frontend with `--build-arg NEXT_PUBLIC_API_URL=https://api.example.edu`, and set the backend's `UNISHIELD_CORS_ORIGINS` to the web app's origin. Both sites should share a registrable domain so the session cookies are first-party.

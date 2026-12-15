@@ -26,6 +26,8 @@ export default function CamerasPage() {
 
       <div className="flex-1 w-full bg-black/40 backdrop-blur-sm rounded-2xl overflow-hidden border border-slate-800 shadow-[0_0_50px_rgba(0,0,0,0.5)] relative flex items-center justify-center pulse-glow">
         <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.03)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.03)_1px,transparent_1px)] bg-[size:40px_40px] pointer-events-none opacity-20"></div>
+        {/* MJPEG stream: next/image cannot optimise a never-ending multipart response. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
         {streamUrl && <img
           src={streamUrl}
           alt="Live Webcam Stream"

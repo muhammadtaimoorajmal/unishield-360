@@ -104,7 +104,7 @@ Further pipeline findings:
 | A-16 | Medium | Server-side session lock missing | Module 10 |
 | A-17 | Low | Naive UTC timestamps shown as local time | 🟡 Module 3: API returns explicit UTC (`…Z`); frontend display in Module 6 |
 | A-18 | Low | Duplicate code (static mount, `get_db`, schemas) | ✅ Module 2 |
-| A-19 | Low | Unpinned dependencies; unused packages | 🟡 Module 2: bounded version ranges, unused packages dropped; lock files in Module 5 |
+| A-19 | Low | Unpinned dependencies; unused packages | ✅ Module 5: hash-locked backend dependencies (`backend/requirements.lock`), npm lock file enforced with `npm ci`, Dependabot |
 | A-20 | Low | Unused third-party weights and dead scripts | ✅ Module 1 |
-| A-21 | Low | ESLint: 14 errors (11 × `no-explicit-any`, 2 × `no-unescaped-entities`, 1 × `set-state-in-effect`); TypeScript compiles cleanly | Module 6 |
+| A-21 | Low | ESLint: 14 errors (11 × `no-explicit-any`, 2 × `no-unescaped-entities`, 1 × `set-state-in-effect`); TypeScript compiles cleanly | ✅ Module 5: zero errors and warnings, enforced in CI |
 | A-22 | Critical | Class index read from the wrong `minMaxLoc` coordinate: every detection decoded as class 0, no events ever logged | ✅ Module 2 |

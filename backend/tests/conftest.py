@@ -3,6 +3,11 @@
 ``client`` is signed in as an administrator, which is what most API tests need.
 ``anon`` is not signed in, and ``client_as(role)`` returns a client for any role.
 Signed-in clients use bearer tokens minted directly, so no slow password hashing runs.
+
+By default each test gets a copy of a migrated SQLite file. Set
+``UNISHIELD_TEST_DATABASE_URL`` to a PostgreSQL URL to run the API tests against
+PostgreSQL instead: the database is reset and migrated once, and every table is
+truncated after each test. Its contents are destroyed, so use a throwaway database.
 """
 
 from __future__ import annotations
@@ -19,6 +24,7 @@ os.environ.setdefault("UNISHIELD_ENVIRONMENT", "test")
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import Engine, inspect, text
 from sqlalchemy.orm import Session
 
 from app.core.config import REPO_ROOT, Settings
@@ -28,6 +34,30 @@ from app.main import create_app
 from app.models import Gender, Role, User
 
 MODEL_PATH = REPO_ROOT / "ml" / "weights" / "unishield-yolov8n.onnx"
+TEST_DATABASE_URL = os.environ.get("UNISHIELD_TEST_DATABASE_URL")
+
+
+@pytest.fixture(scope="session")
+def server_database() -> Iterator[Engine | None]:
+    """The shared PostgreSQL test database, reset and migrated once (or None)."""
+    if not TEST_DATABASE_URL:
+        yield None
+        return
+    engine = build_engine(TEST_DATABASE_URL)
+    if engine.dialect.name != "postgresql":
+        raise RuntimeError("UNISHIELD_TEST_DATABASE_URL must point at PostgreSQL")
+    with engine.begin() as connection:
+        connection.execute(text("DROP SCHEMA public CASCADE"))
+        connection.execute(text("CREATE SCHEMA public"))
+    upgrade_database(engine)
+    yield engine
+    engine.dispose()
+
+
+def _truncate_all(engine: Engine) -> None:
+    tables = [t for t in inspect(engine).get_table_names() if t != "alembic_version"]
+    with engine.begin() as connection:
+        connection.execute(text(f"TRUNCATE TABLE {', '.join(tables)} RESTART IDENTITY CASCADE"))
 
 
 @pytest.fixture(scope="session")
@@ -43,12 +73,24 @@ def migrated_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 @pytest.fixture
-def settings(tmp_path: Path, migrated_template: Path) -> Settings:
+def database_url(
+    tmp_path: Path, request: pytest.FixtureRequest, server_database: Engine | None
+) -> Iterator[str]:
+    if server_database is not None:
+        yield TEST_DATABASE_URL  # type: ignore[misc]
+        _truncate_all(server_database)
+        return
+    template: Path = request.getfixturevalue("migrated_template")
     database = tmp_path / "test.db"
-    shutil.copyfile(migrated_template, database)
+    shutil.copyfile(template, database)
+    yield f"sqlite:///{database.as_posix()}"
+
+
+@pytest.fixture
+def settings(tmp_path: Path, database_url: str) -> Settings:
     return Settings(
         environment="test",
-        database_url=f"sqlite:///{database.as_posix()}",
+        database_url=database_url,
         media_dir=tmp_path / "media",
         camera_enabled=False,
         model_path=MODEL_PATH,
