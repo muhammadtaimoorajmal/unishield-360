@@ -21,7 +21,7 @@ dependencies = [
     "argon2-cffi>=23.1",
     "email-validator>=2.2,<3.0",
     "numpy>=2.0,<3.0",
-    "opencv-python-headless>=4.10,<5.0",
+    "opencv-python-headless>=4.10,<6.0",
 ]
 
 [project.optional-dependencies]
