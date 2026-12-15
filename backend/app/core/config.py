@@ -75,6 +75,9 @@ class Settings(BaseSettings):
     frame_height: int = Field(default=480, gt=0)
     detection_confidence: float = Field(default=0.4, ge=0.0, le=1.0)
     detection_nms_iou: float = Field(default=0.4, ge=0.0, le=1.0)
+    # Boxes are extended upwards by this share of their height before tracking and
+    # drawing, so the overlay frames the whole person (0 keeps the model's box).
+    detection_head_expansion: float = Field(default=0.45, ge=0.0, le=1.0)
     proximity_threshold_px: float = Field(default=150.0, gt=0)
     violation_cooldown_seconds: float = Field(default=60.0, ge=0)
 

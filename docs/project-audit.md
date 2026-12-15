@@ -51,7 +51,7 @@ Further pipeline findings:
 - Proximity is the centre-to-centre **pixel** distance (under 150 px) between boxes. There is no calibration, depth, duration or zone logic, so the rule cannot tell physical closeness or interaction apart from overlap in the image.
 - Boxes are stretched 45% upwards and NMS is class-agnostic. Labels can change from frame to frame because there is no smoothing.
 - Snapshot filenames use the format `%Y%md_%H%M%S`, which drops the day of the month. Snapshots from different days of the same month can overwrite each other.
-- Confidence values stored with violations are hard-coded (0.95 / 0.85) rather than taken from the model.
+- Confidence values stored with violations are hard-coded (0.95 / 0.85) rather than taken from the model (fixed in v0.9.0, A-13).
 - The camera is opened when `main.py` is imported, and there is no reconnection logic. The MJPEG generator busy-loops for every viewer.
 
 ## 5. Backend
@@ -86,19 +86,19 @@ Further pipeline findings:
 
 | ID | Severity | Issue | Resolved in |
 | --- | --- | --- | --- |
-| A-01 | Critical | 3-class assumption against a 7-class model | 🟡 Module 2: all 7 classes decoded, garment classes marked *policy pending*; full fix in Modules 14–15 |
+| A-01 | Critical | 3-class assumption against a 7-class model | ✅ Module 9: classes resolved by name from the model's metadata; only the three policy classes (`Male_Compliant`, `Male_Violation`, `Female`) are scored, the four leftover classes are ignored |
 | A-02 | Critical | Course edit wipes attendance | Module 21 |
 | A-03 | Critical | Eligibility counts unmarked/invalid statuses as present | 🟡 Module 2: invalid statuses rejected; counting rules fixed in Modules 23–24 |
 | A-04 | Critical | No authentication / authorisation | ✅ Module 4 |
 | A-05 | High | Snapshot filename collisions | ✅ Module 2 |
 | A-06 | High | `POST /users` always fails | ✅ Module 2 |
-| A-07 | High | Unverified training metrics / possible leakage | Module 9 |
-| A-08 | High | Dataset and training configuration missing from repository | Module 9 |
+| A-07 | High | Unverified training metrics / possible leakage | 🟡 Module 9: evaluation, clip-level splitting and leakage checks shipped (`ml/`); the reported mAP50 0.9949 shown to be the metric's ceiling. Held-out campus results pending a labelled test set |
+| A-08 | High | Dataset and training configuration missing from repository | 🟡 Module 9: reproducible training recipe and `train` / `export` commands. The original run-17 dataset stays off-repository (personal data) |
 | A-09 | High | Camera opened at import time, no reconnection, MJPEG busy loop | ✅ Module 2 (multi-camera management in Module 12) |
 | A-10 | High | Reviewed violations reappear; filter does nothing | ✅ Module 6: the API filters by status and policy, and the review queue shows pending, confirmed and dismissed events separately |
 | A-11 | Medium | Working-directory-dependent paths, no configuration | ✅ Module 2 |
 | A-12 | Medium | No migrations; enums and uniqueness not enforced | ✅ Module 3 |
-| A-13 | Medium | Hard-coded confidence values | Modules 14–15 |
+| A-13 | Medium | Hard-coded confidence values | ✅ Module 9: events store the detection's confidence (the weaker of the two people for gender mixing) |
 | A-14 | Medium | Pixel-only proximity rule | Module 13 |
 | A-15 | Medium | Tailwind classes without Tailwind; static dashboard | ✅ Module 6: Tailwind CSS 4 design system; the dashboard shows live events, today's counts and system health (analytics in Module 26) |
 | A-16 | Medium | Server-side session lock missing | Module 23 |
@@ -108,3 +108,4 @@ Further pipeline findings:
 | A-20 | Low | Unused third-party weights and dead scripts | ✅ Module 1 |
 | A-21 | Low | ESLint: 14 errors (11 × `no-explicit-any`, 2 × `no-unescaped-entities`, 1 × `set-state-in-effect`); TypeScript compiles cleanly | ✅ Module 5: zero errors and warnings, enforced in CI |
 | A-22 | Critical | Class index read from the wrong `minMaxLoc` coordinate: every detection decoded as class 0, no events ever logged | ✅ Module 2 |
+| A-23 | High | Inference pre-processing differed from training: frames were padded at the top-left with black, while Ultralytics trains on centred letterboxes padded with grey (114) | ✅ Module 9: identical letterbox, verified by unit tests |

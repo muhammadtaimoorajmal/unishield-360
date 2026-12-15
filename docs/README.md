@@ -11,5 +11,6 @@
 | [Database](database.md) | Schema, integrity rules, migrations, upgrading prototype databases, demo data |
 | [Project audit](project-audit.md) | December 2026 technical audit and issue register |
 | [Model card](../ml/README.md) | Detector architecture, classes, training configuration, metrics and limitations |
+| [Model evaluation and data guide](model-evaluation.md) | Measuring the detector honestly: recording test clips, labelling guide, leakage-safe splits, evaluation reports, retraining and speed |
 
-More guides (API reference, deployment, privacy and data governance) are added as the corresponding modules land.
+More guides (API reference, privacy and data governance) are added as the corresponding modules land.

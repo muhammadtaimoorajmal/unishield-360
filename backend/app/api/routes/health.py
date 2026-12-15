@@ -71,7 +71,7 @@ def readiness(request: Request, response: Response) -> ReadinessResponse:
     if pipeline is not None:
         pipeline_status = pipeline.status
         components["model"] = (
-            ComponentHealth(status="ok")
+            ComponentHealth(status="ok", detail=pipeline.model_summary())
             if pipeline_status.model_loaded
             else ComponentHealth(status="down", detail="model not loaded")
         )

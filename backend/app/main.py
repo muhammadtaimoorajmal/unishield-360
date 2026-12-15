@@ -81,6 +81,7 @@ def _start_pipeline(application: FastAPI, settings: Settings) -> None:
         proximity_threshold_px=settings.proximity_threshold_px,
         cooldown_seconds=settings.violation_cooldown_seconds,
         reconnect_seconds=settings.camera_reconnect_seconds,
+        head_expansion=settings.detection_head_expansion,
     )
     pipeline.start()
     application.state.pipeline = pipeline

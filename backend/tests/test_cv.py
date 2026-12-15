@@ -11,34 +11,216 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
-from app.cv.classes import MODEL_CLASS_NAMES, interpret
-from app.cv.detector import Detection, PersonDetector
-from app.cv.pipeline import VideoPipeline, snapshot_filename
+from app.cv.detector import (
+    Detection,
+    PersonDetector,
+    Timings,
+    letterbox,
+    unletterbox_boxes,
+)
+from app.cv.model_info import (
+    ModelMetadataError,
+    load_model_info,
+    parse_class_names,
+    read_onnx_metadata,
+)
+from app.cv.pipeline import VideoPipeline, expand_upwards, snapshot_filename
 from app.cv.proximity import GenderProximityAnalyzer, center_distance
+from app.cv.taxonomy import (
+    DEFAULT_CLASS_NAMES,
+    DEFAULT_TAXONOMY,
+    POLICY_CLASS_NAMES,
+    Gender,
+    PolicyRole,
+    Taxonomy,
+    normalise,
+    role_for_name,
+)
 from app.cv.tracker import CentroidTracker
 from app.models import Violation
 from tests.conftest import MODEL_PATH, requires_model
 
+MALE_OK, MALE_VIOLATION, FEMALE = 4, 5, 6  # class ids in the shipped model
 
-# --------------------------------------------------------------------------- classes
-def test_model_has_seven_classes() -> None:
-    assert len(MODEL_CLASS_NAMES) == 7
+
+# --------------------------------------------------------------------------- taxonomy
+@pytest.mark.parametrize(
+    ("name", "role"),
+    [
+        ("Male_Compliant", PolicyRole.MALE_COMPLIANT),
+        ("male compliant", PolicyRole.MALE_COMPLIANT),
+        ("Male-Violation", PolicyRole.MALE_VIOLATION),
+        ("male_non_compliant", PolicyRole.MALE_VIOLATION),
+        ("Female", PolicyRole.FEMALE),
+        ("WOMAN", PolicyRole.FEMALE),
+        ("Civilian", None),
+        ("Formal", None),
+        ("Org Shirt", None),
+        ("Uniform", None),
+        ("person", None),
+    ],
+)
+def test_role_for_name(name: str, role: PolicyRole | None) -> None:
+    assert role_for_name(name) is role
+
+
+def test_normalise() -> None:
+    assert normalise("  Org  Shirt ") == "org_shirt"
+    assert normalise("Male-Compliant") == "male_compliant"
+
+
+def test_shipped_model_taxonomy_uses_only_the_three_policy_classes() -> None:
+    taxonomy = DEFAULT_TAXONOMY
+    assert taxonomy.policy_class_ids == (MALE_OK, MALE_VIOLATION, FEMALE)
+    assert taxonomy.ignored_class_names == ("Civilian", "Formal", "Org Shirt", "Uniform")
+    assert taxonomy.missing_roles == ()
+    assert taxonomy.meaning(MALE_VIOLATION).uniform_violation
+    assert taxonomy.meaning(MALE_OK).gender is Gender.MALE
+    assert taxonomy.meaning(FEMALE).gender is Gender.FEMALE
+    assert not taxonomy.meaning(FEMALE).uniform_violation
+    assert "Civilian" in taxonomy.describe()
+
+
+def test_taxonomy_resolves_by_name_not_position() -> None:
+    # A retrained three-class model in a different order works unchanged.
+    taxonomy = Taxonomy(("female", "male_violation", "male_compliant"))
+    assert taxonomy.policy_class_ids == (0, 1, 2)
+    assert taxonomy.class_id_for(PolicyRole.FEMALE) == 0
+    assert taxonomy.class_id_for(PolicyRole.MALE_COMPLIANT) == 2
+    assert taxonomy.ignored_class_names == ()
+
+
+def test_taxonomy_reports_missing_roles_and_unknown_ids() -> None:
+    taxonomy = Taxonomy(("person", "Female"))
+    assert taxonomy.missing_roles == (PolicyRole.MALE_COMPLIANT, PolicyRole.MALE_VIOLATION)
+    assert taxonomy.class_id_for(PolicyRole.MALE_VIOLATION) is None
+    unknown = taxonomy.meaning(42)
+    assert unknown.role is None and unknown.gender is None
+    assert unknown.overlay_label == "CLASS_42"
+
+
+def test_taxonomy_rejects_two_classes_for_one_role() -> None:
+    with pytest.raises(ValueError, match="female"):
+        Taxonomy(("Female", "woman"))
+
+
+def test_policy_class_names_for_labelling() -> None:
+    assert POLICY_CLASS_NAMES == ("male_compliant", "male_violation", "female")
+    assert len(DEFAULT_CLASS_NAMES) == 7
+
+
+# --------------------------------------------------------------------------- model metadata
+def _varint(value: int) -> bytes:
+    out = bytearray()
+    while True:
+        byte = value & 0x7F
+        value >>= 7
+        if value:
+            out.append(byte | 0x80)
+        else:
+            out.append(byte)
+            return bytes(out)
+
+
+def _field(number: int, payload: bytes) -> bytes:
+    return _varint(number << 3 | 2) + _varint(len(payload)) + payload
+
+
+def _fake_onnx(metadata: dict[str, str]) -> bytes:
+    body = _varint(1 << 3) + _varint(9)  # ir_version = 9 (varint field)
+    body += _field(7, b"\x00" * 300)  # a "graph" blob that must be skipped
+    body += b"\x45" + b"\x00\x00\x00\x00"  # field 8, fixed32
+    body += b"\x49" + b"\x00" * 8  # field 9, fixed64
+    for key, value in metadata.items():
+        body += _field(14, _field(1, key.encode()) + _field(2, value.encode()))
+    return body
+
+
+def test_read_onnx_metadata_from_synthetic_file(tmp_path: Path) -> None:
+    path = tmp_path / "m.onnx"
+    path.write_bytes(
+        _fake_onnx({"names": "{0: 'female', 1: 'male_violation'}", "imgsz": "[320, 320]"})
+    )
+    assert read_onnx_metadata(path) == {
+        "names": "{0: 'female', 1: 'male_violation'}",
+        "imgsz": "[320, 320]",
+    }
+    info = load_model_info(path, DEFAULT_CLASS_NAMES)
+    assert info.from_metadata
+    assert info.class_names == ("female", "male_violation")
+    assert info.input_size == (320, 320)
+
+
+def test_read_onnx_metadata_rejects_garbage(tmp_path: Path) -> None:
+    path = tmp_path / "bad.onnx"
+    path.write_bytes(b"\x0a\xff\xff\xff\xff\x0f")  # length runs past the end
+    with pytest.raises(ModelMetadataError):
+        read_onnx_metadata(path)
+    info = load_model_info(path, DEFAULT_CLASS_NAMES)
+    assert not info.from_metadata
+    assert info.class_names == DEFAULT_CLASS_NAMES
+
+
+def test_load_model_info_without_names_or_with_bad_names(tmp_path: Path) -> None:
+    plain = tmp_path / "plain.onnx"
+    plain.write_bytes(_fake_onnx({"task": "detect"}))
+    assert load_model_info(plain, ("a",)).class_names == ("a",)
+    broken = tmp_path / "broken.onnx"
+    broken.write_bytes(_fake_onnx({"names": "__import__('os')"}))
+    assert load_model_info(broken, ("a",)).class_names == ("a",)
+    assert load_model_info(tmp_path / "missing.onnx", ("a",)).class_names == ("a",)
 
 
 @pytest.mark.parametrize(
-    ("class_id", "gender", "compliant"),
-    [(4, "Male", True), (5, "Male", False), (6, "Female", True)],
+    ("value", "expected"),
+    [
+        ("{0: 'a', 1: 'b'}", ("a", "b")),
+        ("['x', 'y']", ("x", "y")),
+    ],
 )
-def test_policy_classes(class_id: int, gender: str, compliant: bool) -> None:
-    meaning = interpret(class_id)
-    assert (meaning.gender, meaning.compliant) == (gender, compliant)
+def test_parse_class_names(value: str, expected: tuple[str, ...]) -> None:
+    assert parse_class_names(value) == expected
 
 
-@pytest.mark.parametrize("class_id", [0, 1, 2, 3, 42])
-def test_garment_and_unknown_classes_are_neutral(class_id: int) -> None:
-    meaning = interpret(class_id)
-    assert meaning.gender is None
-    assert meaning.compliant is True
+@pytest.mark.parametrize("value", ["{1: 'a'}", "42", "[]", "['', 'b']", "{0: 1}"])
+def test_parse_class_names_rejects_invalid(value: str) -> None:
+    with pytest.raises(ValueError):
+        parse_class_names(value)
+
+
+@requires_model
+def test_shipped_model_metadata() -> None:
+    info = load_model_info(MODEL_PATH, ())
+    assert info.from_metadata
+    assert info.class_names == DEFAULT_CLASS_NAMES
+    assert info.input_size == (640, 640)
+    assert info.task == "detect"
+
+
+# --------------------------------------------------------------------------- letterbox
+def test_letterbox_centres_and_pads_like_ultralytics() -> None:
+    frame = np.full((480, 640, 3), 255, np.uint8)
+    padded, ratio, (left, top) = letterbox(frame, 640)
+    assert padded.shape == (640, 640, 3)
+    assert ratio == 1.0
+    assert (left, top) == (0, 80)
+    assert (padded[0, 0] == 114).all() and (padded[639, 639] == 114).all()
+    assert (padded[320, 320] == 255).all()
+
+
+def test_unletterbox_round_trip_and_clipping() -> None:
+    frame_shape = (480, 640, 3)
+    _, ratio, pad = letterbox(np.zeros(frame_shape, np.uint8), 320)  # ratio 0.5, pad (0, 40)
+    # A box at frame (100, 100)-(300, 200) is (cx 100, cy 115, w 100, h 50) in input pixels.
+    boxes = unletterbox_boxes(np.array([[100.0, 115.0, 100.0, 50.0]]), ratio, pad, frame_shape)
+    assert boxes.tolist() == [[100.0, 100.0, 300.0, 200.0]]
+    clipped = unletterbox_boxes(np.array([[0.0, 0.0, 100.0, 100.0]]), ratio, pad, frame_shape)
+    assert clipped.min() >= 0
+
+
+def test_expand_upwards_clips_at_frame_top() -> None:
+    assert expand_upwards((10, 100, 50, 300, 0.9, 4), 0.5) == (10, 0, 50, 300, 0.9, 4)
+    assert expand_upwards((10, 100, 50, 300, 0.9, 4), 0.0) == (10, 100, 50, 300, 0.9, 4)
 
 
 # --------------------------------------------------------------------------- tracker
@@ -78,10 +260,10 @@ def test_center_distance() -> None:
 def test_proximity_flags_only_close_mixed_pairs() -> None:
     analyzer = GenderProximityAnalyzer(proximity_threshold_pixels=100)
     people = [
-        {"track_id": 1, "box": (0, 0, 10, 10), "gender": "Male"},
-        {"track_id": 2, "box": (20, 0, 30, 10), "gender": "Female"},
-        {"track_id": 3, "box": (40, 0, 50, 10), "gender": "Male"},
-        {"track_id": 4, "box": (500, 500, 510, 510), "gender": "Female"},
+        {"track_id": 1, "box": (0, 0, 10, 10), "gender": Gender.MALE},
+        {"track_id": 2, "box": (20, 0, 30, 10), "gender": Gender.FEMALE},
+        {"track_id": 3, "box": (40, 0, 50, 10), "gender": Gender.MALE},
+        {"track_id": 4, "box": (500, 500, 510, 510), "gender": Gender.FEMALE},
         {"track_id": 5, "box": (5, 5, 15, 15), "gender": None},
     ]
     assert sorted(f["track_ids"] for f in analyzer.analyze(people)) == [(1, 2), (2, 3)]
@@ -105,12 +287,75 @@ def test_detector_without_model_is_disabled(tmp_path: Path) -> None:
     assert detector.detect(np.zeros((480, 640, 3), np.uint8)) == []
 
 
+def _decoder(class_names: tuple[str, ...] = DEFAULT_CLASS_NAMES, threshold: float = 0.4):
+    """A detector without a network, for testing the decoding of raw model rows."""
+    detector = PersonDetector(Path("missing.onnx"), confidence_threshold=threshold)
+    detector.taxonomy = Taxonomy(class_names)
+    detector._policy_columns = np.array(detector.taxonomy.policy_class_ids, dtype=np.intp)
+    return detector
+
+
+def _row(cx: float, cy: float, w: float, h: float, scores: list[float]) -> list[float]:
+    return [cx, cy, w, h, *scores]
+
+
+def test_postprocess_ignores_leftover_classes() -> None:
+    detector = _decoder()
+    rows = np.array(
+        [
+            # "Uniform" (id 3) scores 0.99 but is not a policy class: male_violation wins.
+            _row(320, 320, 100, 200, [0, 0, 0, 0.99, 0.1, 0.6, 0.05]),
+            # Only leftover classes score: dropped entirely.
+            _row(100, 100, 50, 50, [0.9, 0.9, 0.9, 0.9, 0.0, 0.0, 0.0]),
+        ],
+        np.float32,
+    )
+    detections = detector.postprocess(rows, 1.0, (0, 80), (480, 640, 3))
+    assert len(detections) == 1
+    x1, y1, x2, y2, conf, class_id = detections[0]
+    assert (x1, y1, x2, y2) == (270, 140, 370, 340)
+    assert conf == pytest.approx(0.6)
+    assert class_id == MALE_VIOLATION
+
+
+def test_postprocess_applies_nms_and_threshold() -> None:
+    detector = _decoder(("male_compliant", "male_violation", "female"))
+    rows = np.array(
+        [
+            _row(320, 320, 100, 200, [0.9, 0.0, 0.0]),
+            _row(322, 321, 100, 200, [0.0, 0.8, 0.0]),  # same person, lower score: suppressed
+            _row(100, 300, 60, 150, [0.0, 0.0, 0.7]),
+            _row(500, 300, 60, 150, [0.0, 0.0, 0.3]),  # below threshold
+        ],
+        np.float32,
+    )
+    detections = detector.postprocess(rows, 1.0, (0, 0), (640, 640, 3))
+    assert [(d[5], round(d[4], 2)) for d in detections] == [(0, 0.9), (2, 0.7)]
+
+
+def test_postprocess_without_policy_classes_returns_nothing() -> None:
+    detector = _decoder(("person", "car"))
+    rows = np.array([_row(10, 10, 5, 5, [0.9, 0.9])], np.float32)
+    assert detector.postprocess(rows, 1.0, (0, 0), (100, 100, 3)) == []
+
+
+def test_output_class_count_mismatch_disables_detection(caplog: pytest.LogCaptureFixture) -> None:
+    detector = _decoder()
+    detector._check_output(4 + 3)  # model says 3 classes, metadata names 7
+    assert "Model outputs 3 classes" in caplog.text
+    rows = np.array([_row(10, 10, 5, 5, [0.9, 0.9, 0.9])], np.float32)
+    assert detector.postprocess(rows, 1.0, (0, 0), (100, 100, 3)) == []
+
+
 @requires_model
 def test_detector_loads_real_model(caplog: pytest.LogCaptureFixture) -> None:
     detector = PersonDetector(MODEL_PATH)
     assert detector.loaded
-    assert detector.detect(np.zeros((480, 640, 3), np.uint8)) == []
-    assert "class names are configured" not in caplog.text  # 7 outputs == 7 names
+    assert detector.taxonomy.policy_class_ids == (MALE_OK, MALE_VIOLATION, FEMALE)
+    for frame in (np.zeros((480, 640, 3), np.uint8), np.full((720, 1280, 3), 128, np.uint8)):
+        assert detector.detect(frame) == []
+    assert detector.timings.inference_ms > 0
+    assert "Model outputs" not in caplog.text  # output columns agree with the metadata
 
 
 # --------------------------------------------------------------------------- pipeline
@@ -118,6 +363,7 @@ class StubDetector:
     """Returns a fixed list of detections for every frame."""
 
     loaded = True
+    taxonomy = DEFAULT_TAXONOMY
 
     def __init__(self, detections: list[Detection]) -> None:
         self.detections = detections
@@ -149,21 +395,41 @@ def blank_frame() -> np.ndarray:
 
 
 def test_process_frame_raises_uniform_event_once_per_cooldown(client, app, tmp_path) -> None:
-    pipeline = make_pipeline(app, tmp_path, [(100, 100, 200, 300, 0.9, 5)])  # Male_Violation
+    pipeline = make_pipeline(app, tmp_path, [(100, 100, 200, 300, 0.87, MALE_VIOLATION)])
     _, events = pipeline.process_frame(blank_frame())
     assert [e.type.value for e in events] == ["uniform"]
-    assert "Uniform Violation" in events[0].details
+    assert "not in uniform" in events[0].details
+    assert events[0].confidence == pytest.approx(0.87)
     _, repeat = pipeline.process_frame(blank_frame())
     assert repeat == []  # same track inside the cooldown window
 
 
 def test_process_frame_raises_proximity_event(client, app, tmp_path) -> None:
     pipeline = make_pipeline(
-        app, tmp_path, [(100, 100, 200, 300, 0.9, 4), (180, 100, 280, 300, 0.9, 6)]
+        app, tmp_path, [(180, 100, 280, 300, 0.7, FEMALE), (100, 100, 200, 300, 0.9, MALE_OK)]
     )
     annotated, events = pipeline.process_frame(blank_frame())
     assert [e.type.value for e in events] == ["proximity"]
+    assert events[0].details.startswith("Male (track 2) and female (track 1)")
+    assert events[0].confidence == pytest.approx(0.7)  # the weaker of the two detections
     assert annotated.any()  # overlays were drawn
+
+
+def test_compliant_male_and_lone_female_raise_no_events(client, app, tmp_path) -> None:
+    pipeline = make_pipeline(
+        app, tmp_path, [(10, 100, 60, 300, 0.9, MALE_OK), (500, 100, 560, 300, 0.9, FEMALE)]
+    )
+    _, events = pipeline.process_frame(blank_frame())
+    assert events == []
+
+
+def test_head_expansion_applies_before_tracking(client, app, tmp_path) -> None:
+    pipeline = make_pipeline(app, tmp_path, [(100, 100, 200, 300, 0.9, MALE_OK)])
+    pipeline.process_frame(blank_frame())
+    assert next(iter(pipeline.tracker.objects.values()))["box"] == (100, 10, 200, 300)
+    flat = make_pipeline(app, tmp_path, [(100, 100, 200, 300, 0.9, MALE_OK)], head_expansion=0)
+    flat.process_frame(blank_frame())
+    assert next(iter(flat.tracker.objects.values()))["box"] == (100, 100, 200, 300)
 
 
 def test_garment_classes_raise_no_events(client, app, tmp_path) -> None:
@@ -174,8 +440,16 @@ def test_garment_classes_raise_no_events(client, app, tmp_path) -> None:
     assert events == []
 
 
+def test_model_summary_reports_classes_and_speed(client, app, tmp_path) -> None:
+    pipeline = make_pipeline(app, tmp_path, [])
+    assert pipeline.model_summary() == "3 policy classes"
+    pipeline.detector.timings = Timings(1.0, 20.0, 1.0)
+    pipeline.process_frame(blank_frame())
+    assert pipeline.model_summary() == "3 policy classes · 22 ms/frame"
+
+
 def test_record_writes_snapshot_and_row(client, app, db: Session, tmp_path) -> None:
-    pipeline = make_pipeline(app, tmp_path, [(100, 100, 200, 300, 0.9, 5)])
+    pipeline = make_pipeline(app, tmp_path, [(100, 100, 200, 300, 0.8123456, MALE_VIOLATION)])
     _, events = pipeline.process_frame(blank_frame())
     pipeline._record(events[0])
 
@@ -183,6 +457,7 @@ def test_record_writes_snapshot_and_row(client, app, db: Session, tmp_path) -> N
     assert row.type == "uniform"
     assert row.camera_id == "test-cam"
     assert row.status == "pending"
+    assert row.confidence_score == pytest.approx(0.8123)  # the real detection confidence
     assert row.snapshot_path.startswith("violations/")  # relative to the media directory
     filename = row.snapshot_path.removeprefix("violations/")
     assert (tmp_path / "snaps" / filename).is_file()

@@ -6,6 +6,45 @@ Each `0.N.0` release corresponds to roadmap module *N* (see [`docs/roadmap.md`](
 
 ## [Unreleased]
 
+## [0.9.0] — 2026-12-15 · Module 9: Class taxonomy & honest evaluation
+
+### Added
+
+- **Classes resolved by name, from the model itself.** The backend reads the class names that Ultralytics embeds in the ONNX file (`app/cv/model_info.py`, a small protocol-buffer reader with no new dependency) and maps them to the three policy roles: `male_compliant` (man in the uniform: white shirt, grey or black trousers), `male_violation` and `female` (`app/cv/taxonomy.py`). Several spellings are accepted. A retrained model with a different class order or only these three classes works without code changes.
+- **`ml/` tooling** (`python -m unishield_ml`), which runs the backend's own detector so it measures what the product runs:
+  - `info` shows a model's classes and their roles;
+  - `capture` and `extract` collect frames from cameras or clips, skipping blurred frames and near-duplicates;
+  - `prelabel` drafts labels for a person to correct in Label Studio, CVAT or Roboflow;
+  - `split` splits by source clip, so frames of one clip never land in both training and test data;
+  - `check` validates labels and finds clips or near-identical images shared between splits;
+  - `evaluate` reports per-class precision, recall (with 95% confidence intervals), mAP50 and mAP50-95, gender accuracy, men's uniform accuracy, a confusion matrix, and images of every mistake;
+  - `train` and `export` retrain from a reproducible recipe (`ml/configs/yolov8n-policy.yaml`), refuse leaked datasets, and verify that the exported model has all three roles;
+  - `benchmark` times every stage of detection.
+- `docs/model-evaluation.md`: the evaluation workflow, what clips to record, a labelling guide, how to read a report, retraining (including Google Colab), and privacy and consent rules.
+- `UNISHIELD_DETECTION_HEAD_EXPANSION` (default `0.45`) makes the overlay's upward box extension configurable.
+- A CI job runs the ML tests and publishes the detector's speed on the CI runner.
+
+### Changed
+
+- **Only the three policy classes are scored.** Each box takes the best-scoring *policy* class; the four leftover classes of the shipped model (`Civilian`, `Formal`, `Org Shirt`, `Uniform`) can no longer produce detections or events (audit A-01).
+- **Pre-processing now matches training exactly:** a centred letterbox padded with grey (114), as Ultralytics uses. Frames used to be padded at the top-left with black (audit A-23).
+- **Faster decoding.** The per-row Python loop (6.7 ms a frame) is replaced by vectorised NumPy (0.3 ms). The detector records per-stage timings, and the health check's model line shows the classes and milliseconds per frame.
+- **Events store the real detection confidence** instead of a fixed 0.95: the person's score for uniform events, and the weaker of the two people's scores for gender-mixing events (audit A-13).
+- Live overlay: track number, role in words (`MALE - UNIFORM OK`, `MALE - NO UNIFORM`, `FEMALE`) and confidence; captions stay inside the frame.
+- Event descriptions name the track and the situation, e.g. "Male (track 2) and female (track 1) close together".
+- The model card explains why the reported training scores are not a measure of real accuracy: with Ultralytics' integration a perfect detector scores mAP50 0.995, which is exactly what run 17 reported.
+
+### Removed
+
+- `ml/tools/collect_frames.py`, replaced by `python -m unishield_ml capture` (which runs without a display) and `extract`.
+- `app/cv/classes.py`, replaced by `app/cv/taxonomy.py`.
+
+### Measured
+
+- Detector speed on the development laptop (Intel 13th-generation mobile CPU, OpenCV 4.14 DNN): 70.9 ms per 640 × 480 frame, about 14 frames per second; the network takes 68.1 ms of it. Module 10 moves inference to ONNX Runtime.
+- Accuracy on new campus footage is not yet measured: it needs a labelled test set, which the new tooling produces.
+- The training workflow was verified with Ultralytics 8.4.239: a short run on a synthetic three-class dataset exported an ONNX model (opset 18) that the backend loaded and evaluated without code changes.
+
 ## [0.8.0] — 2026-12-15 · Module 8: English and Urdu
 
 ### Added
@@ -267,7 +306,8 @@ Each `0.N.0` release corresponds to roadmap module *N* (see [`docs/roadmap.md`](
 - Obsolete scripts: a broken seed script, an ad-hoc migration, scratch test scripts and an empty `test.db`.
 - Orphaned bytecode from deleted classifiers and unused `create-next-app` assets.
 
-[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.6.0...v0.6.1

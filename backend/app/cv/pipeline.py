@@ -21,21 +21,22 @@ import cv2
 import numpy as np
 from sqlalchemy.orm import Session
 
-from app.cv.classes import interpret
-from app.cv.detector import PersonDetector
+from app.cv.detector import Detection, PersonDetector
 from app.cv.proximity import GenderProximityAnalyzer
+from app.cv.taxonomy import Gender
 from app.cv.tracker import CentroidTracker
 from app.models import Violation
 from app.models.enums import ViolationType
 
 logger = logging.getLogger(__name__)
 
-# Placeholder until real confidence scores are propagated (audit A-13, Modules 14–15).
-PLACEHOLDER_CONFIDENCE = 0.95
+# Detector boxes are extended upwards by this share of their height before tracking
+# and drawing, as the prototype did, so the overlay frames the whole person.
+DEFAULT_HEAD_EXPANSION = 0.45
 MAX_CONSECUTIVE_READ_FAILURES = 30
 MJPEG_BOUNDARY = "frame"
 
-GREEN, RED, GREY, WHITE = (0, 255, 0), (0, 0, 255), (160, 160, 160), (255, 255, 255)
+GREEN, RED, WHITE = (60, 170, 40), (40, 40, 220), (255, 255, 255)
 
 
 @dataclass(slots=True)
@@ -43,6 +44,7 @@ class PolicyEvent:
     type: ViolationType
     details: str
     frame: np.ndarray
+    confidence: float
 
 
 @dataclass(slots=True)
@@ -54,6 +56,36 @@ class PipelineStatus:
     last_frame_at: float | None = None
     last_error: str | None = None
     fps: float = 0.0
+    inference_ms: float = 0.0
+
+
+def expand_upwards(detection: Detection, ratio: float) -> Detection:
+    """Extend a box upwards by ``ratio`` of its height (clipped at the frame top)."""
+    x1, y1, x2, y2, conf, class_id = detection
+    return (x1, max(0, y1 - int((y2 - y1) * ratio)), x2, y2, conf, class_id)
+
+
+def draw_label(
+    frame: np.ndarray, text: str, box: tuple[int, int, int, int], color: tuple[int, int, int]
+) -> None:
+    """Draw a box with a filled caption above it (inside the frame when at the top)."""
+    x1, y1, x2, y2 = box
+    cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
+    (tw, th), baseline = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
+    top = y1 - th - baseline - 6
+    if top < 0:
+        top = y1
+    cv2.rectangle(frame, (x1, top), (x1 + tw + 8, top + th + baseline + 6), color, -1)
+    cv2.putText(
+        frame,
+        text,
+        (x1 + 4, top + th + 3),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.5,
+        WHITE,
+        1,
+        cv2.LINE_AA,
+    )
 
 
 def snapshot_filename(event_type: str, now: datetime | None = None) -> str:
@@ -77,6 +109,7 @@ class VideoPipeline:
         proximity_threshold_px: float = 150.0,
         cooldown_seconds: float = 60.0,
         reconnect_seconds: float = 5.0,
+        head_expansion: float = DEFAULT_HEAD_EXPANSION,
     ) -> None:
         self.camera_id = camera_id
         self.source = source
@@ -89,6 +122,7 @@ class VideoPipeline:
         self.mirror = mirror
         self.cooldown_seconds = cooldown_seconds
         self.reconnect_seconds = reconnect_seconds
+        self.head_expansion = head_expansion
 
         self.tracker = CentroidTracker(max_disappeared=15, max_distance=150)
         self.proximity = GenderProximityAnalyzer(proximity_threshold_pixels=proximity_threshold_px)
@@ -133,6 +167,14 @@ class VideoPipeline:
     @property
     def status(self) -> PipelineStatus:
         return self._status
+
+    def model_summary(self) -> str:
+        """One-line model description for health checks, e.g. ``3 policy classes · 21 ms``."""
+        taxonomy = self.detector.taxonomy
+        summary = f"{len(taxonomy.policy_class_ids)} policy classes"
+        if self._status.inference_ms:
+            summary += f" · {self._status.inference_ms:.0f} ms/frame"
+        return summary
 
     # ------------------------------------------------------------------ streaming
     def mjpeg_stream(self, wait_timeout: float = 1.0) -> Iterator[bytes]:
@@ -242,39 +284,38 @@ class VideoPipeline:
 
         events: list[PolicyEvent] = []
         people: list[dict[str, Any]] = []
+        taxonomy = self.detector.taxonomy
 
-        for obj in self.tracker.update(self.detector.detect(frame)):
+        detections = [expand_upwards(d, self.head_expansion) for d in self.detector.detect(frame)]
+        timings = getattr(self.detector, "timings", None)
+        if timings is not None:
+            self._status.inference_ms = timings.total_ms
+
+        for obj in self.tracker.update(detections):
             x1, y1, x2, y2 = obj["box"]
             x1, y1, x2, y2 = max(0, x1), max(0, y1), min(w, x2), min(h, y2)
             if x2 <= x1 or y2 <= y1:
                 continue
 
-            meaning = interpret(obj["class_id"])
-            obj.update(gender=meaning.gender, compliant=meaning.compliant, reason=meaning.reason)
+            meaning = taxonomy.meaning(obj["class_id"])
+            if meaning.role is None:  # never produced by the detector; defensive
+                continue
+            obj.update(gender=meaning.gender)
             people.append(obj)
 
-            if not meaning.compliant and self._cooldown_ok(f"uniform_{obj['track_id']}"):
+            if meaning.uniform_violation and self._cooldown_ok(f"uniform_{obj['track_id']}"):
                 events.append(
                     PolicyEvent(
                         ViolationType.UNIFORM,
-                        f"Track ID {obj['track_id']}: {meaning.reason}",
+                        f"Track {obj['track_id']}: male student not in uniform",
                         frame,
+                        confidence=float(obj["conf"]),
                     )
                 )
 
-            color = GREY if meaning.gender is None else (GREEN if meaning.compliant else RED)
-            cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
-            (tw, th), _ = cv2.getTextSize(meaning.short_label, cv2.FONT_HERSHEY_SIMPLEX, 0.8, 2)
-            cv2.rectangle(frame, (x1, max(0, y1 - th - 10)), (x1 + tw + 10, max(0, y1)), color, -1)
-            cv2.putText(
-                frame,
-                meaning.short_label,
-                (x1 + 5, max(15, y1 - 5)),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.8,
-                WHITE,
-                2,
-            )
+            color = RED if meaning.uniform_violation else GREEN
+            label = f"#{obj['track_id']} {meaning.overlay_label} {obj['conf']:.0%}"
+            draw_label(frame, label, (x1, y1, x2, y2), color)
 
         by_id = {p["track_id"]: p for p in people}
         for flag in self.proximity.analyze(people):
@@ -294,12 +335,14 @@ class VideoPipeline:
             )
             key = "proximity_{}_{}".format(*sorted((id1, id2)))
             if self._cooldown_ok(key):
+                male, female = (p1, p2) if p1["gender"] is Gender.MALE else (p2, p1)
                 events.append(
                     PolicyEvent(
                         ViolationType.PROXIMITY,
-                        f"Gender mixing violation between {p1['gender']} and {p2['gender']} "
-                        f"(IDs: {id1}, {id2})",
+                        f"Male (track {male['track_id']}) and female "
+                        f"(track {female['track_id']}) close together",
                         frame,
+                        confidence=float(min(p1["conf"], p2["conf"])),
                     )
                 )
 
@@ -320,7 +363,7 @@ class VideoPipeline:
                         type=event.type.value,
                         camera_id=self.camera_id,
                         snapshot_path=f"{self.snapshot_prefix}/{filename}",
-                        confidence_score=PLACEHOLDER_CONFIDENCE,
+                        confidence_score=round(event.confidence, 4),
                         details=event.details,
                     )
                 )

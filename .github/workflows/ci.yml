@@ -114,6 +114,58 @@ jobs:
             backend/junit.xml
           retention-days: 14
 
+  ml:
+    name: ML tooling · evaluation, datasets, training
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.lock
+            ml/pyproject.toml
+
+      # The tools run the backend's own detector, so they install on top of it.
+      - name: Install
+        run: |
+          pip install --require-hashes -r ../backend/requirements.lock
+          pip install -e ../backend
+          pip install -e ".[dev]"
+
+      - name: Cache model weights
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ml/weights/*.onnx
+          key: weights-${{ hashFiles('scripts/download_weights.py') }}
+
+      - name: Download model weights
+        working-directory: .
+        run: python scripts/download_weights.py
+
+      - name: Lint
+        run: |
+          ruff check . --output-format=github
+          ruff format --check .
+
+      - name: Tests
+        run: pytest
+
+      - name: Model classes and speed on the CI runner
+        run: |
+          python -m unishield_ml info
+          {
+            echo "### Detector speed on the CI runner"
+            echo '```text'
+            python -m unishield_ml benchmark --runs 30
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
   frontend:
     name: Frontend · type-check, lint, build
     runs-on: ubuntu-latest

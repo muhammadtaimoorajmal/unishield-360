@@ -1,22 +1,87 @@
-"""YOLOv8 ONNX detector run through OpenCV DNN."""
+"""YOLOv8 ONNX detector run through OpenCV DNN.
+
+Pre-processing matches Ultralytics exactly (centred letterbox, grey 114 padding,
+RGB, values scaled to [0, 1]), so the model sees frames the way it saw its
+training images. Post-processing is vectorised with NumPy.
+
+Only the classes that carry a policy role are scored (see :mod:`app.cv.taxonomy`):
+a box's class is the best-scoring *policy* class, and boxes whose best policy
+score is below the threshold are dropped. Leftover classes in the model can
+therefore never produce detections or events.
+"""
 
 from __future__ import annotations
 
 import logging
+import time
+from dataclasses import dataclass
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-from app.cv.classes import MODEL_CLASS_NAMES
+from app.cv.model_info import ModelInfo, load_model_info
+from app.cv.taxonomy import DEFAULT_CLASS_NAMES, Taxonomy
 
 logger = logging.getLogger(__name__)
 
-# (x1, y1, x2, y2, confidence, class_id)
+# (x1, y1, x2, y2, confidence, class_id) in frame pixel coordinates.
 Detection = tuple[int, int, int, int, float, int]
 
-INPUT_SIZE = 640
-HEAD_EXPANSION_RATIO = 0.45
+DEFAULT_INPUT_SIZE = 640
+LETTERBOX_COLOR = (114, 114, 114)
+MAX_DETECTIONS = 300
+
+
+@dataclass(slots=True)
+class Timings:
+    """Milliseconds spent in each stage of the last :meth:`PersonDetector.detect` call."""
+
+    preprocess_ms: float = 0.0
+    inference_ms: float = 0.0
+    postprocess_ms: float = 0.0
+
+    @property
+    def total_ms(self) -> float:
+        return self.preprocess_ms + self.inference_ms + self.postprocess_ms
+
+
+def letterbox(
+    frame: np.ndarray, size: int = DEFAULT_INPUT_SIZE
+) -> tuple[np.ndarray, float, tuple[int, int]]:
+    """Resize keeping the aspect ratio and pad to ``size`` x ``size``, centred.
+
+    Returns the padded image, the scale ratio and the (left, top) padding, which
+    :func:`unletterbox_boxes` needs to map boxes back to the frame.
+    """
+    h, w = frame.shape[:2]
+    ratio = min(size / h, size / w)
+    new_w, new_h = round(w * ratio), round(h * ratio)
+    pad_w, pad_h = (size - new_w) / 2, (size - new_h) / 2
+    if (new_w, new_h) != (w, h):
+        frame = cv2.resize(frame, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
+    top, bottom = round(pad_h - 0.1), round(pad_h + 0.1)
+    left, right = round(pad_w - 0.1), round(pad_w + 0.1)
+    padded = cv2.copyMakeBorder(
+        frame, top, bottom, left, right, cv2.BORDER_CONSTANT, value=LETTERBOX_COLOR
+    )
+    return padded, ratio, (left, top)
+
+
+def unletterbox_boxes(
+    xywh: np.ndarray, ratio: float, pad: tuple[int, int], frame_shape: tuple[int, ...]
+) -> np.ndarray:
+    """Convert (cx, cy, w, h) boxes in model input pixels to clipped frame (x1, y1, x2, y2)."""
+    h, w = frame_shape[:2]
+    left, top = pad
+    xyxy = np.empty_like(xywh)
+    xyxy[:, 0] = (xywh[:, 0] - xywh[:, 2] / 2 - left) / ratio
+    xyxy[:, 1] = (xywh[:, 1] - xywh[:, 3] / 2 - top) / ratio
+    xyxy[:, 2] = (xywh[:, 0] + xywh[:, 2] / 2 - left) / ratio
+    xyxy[:, 3] = (xywh[:, 1] + xywh[:, 3] / 2 - top) / ratio
+    xyxy[:, [0, 2]] = np.clip(xyxy[:, [0, 2]], 0, w)
+    xyxy[:, [1, 3]] = np.clip(xyxy[:, [1, 3]], 0, h)
+    return xyxy
 
 
 class PersonDetector:
@@ -25,12 +90,18 @@ class PersonDetector:
         model_path: Path | str,
         confidence_threshold: float = 0.4,
         nms_iou_threshold: float = 0.4,
+        max_detections: int = MAX_DETECTIONS,
     ) -> None:
         self.model_path = Path(model_path)
         self.confidence_threshold = confidence_threshold
         self.nms_iou_threshold = nms_iou_threshold
-        self.class_names = MODEL_CLASS_NAMES
+        self.max_detections = max_detections
+        self.info = ModelInfo(class_names=DEFAULT_CLASS_NAMES)
+        self.taxonomy = Taxonomy(DEFAULT_CLASS_NAMES)
+        self.input_size = DEFAULT_INPUT_SIZE
         self.net: cv2.dnn.Net | None = None
+        self.timings = Timings()
+        self._policy_columns = np.array([], dtype=np.intp)
         self._checked_output = False
 
         if not self.model_path.exists():
@@ -40,6 +111,19 @@ class PersonDetector:
                 self.model_path,
             )
             return
+
+        self.info = load_model_info(self.model_path, DEFAULT_CLASS_NAMES)
+        self.taxonomy = Taxonomy(self.info.class_names)
+        if self.info.input_size and self.info.input_size[0] == self.info.input_size[1]:
+            self.input_size = self.info.input_size[0]
+        self._policy_columns = np.array(self.taxonomy.policy_class_ids, dtype=np.intp)
+        logger.info("Model classes: %s", self.taxonomy.describe())
+        if self.taxonomy.missing_roles:
+            logger.warning(
+                "The model has no class for: %s. Those detections cannot be made.",
+                ", ".join(role.value for role in self.taxonomy.missing_roles),
+            )
+
         try:
             self.net = cv2.dnn.readNetFromONNX(str(self.model_path))
             self.net.setPreferableBackend(cv2.dnn.DNN_BACKEND_OPENCV)
@@ -52,71 +136,82 @@ class PersonDetector:
     def loaded(self) -> bool:
         return self.net is not None
 
+    def _check_output(self, num_columns: int) -> None:
+        self._checked_output = True
+        model_classes = num_columns - 4
+        if model_classes != len(self.taxonomy):
+            logger.error(
+                "Model outputs %d classes but its metadata names %d; "
+                "detections are disabled until the model and its class names agree",
+                model_classes,
+                len(self.taxonomy),
+            )
+            self._policy_columns = np.array([], dtype=np.intp)
+
     def detect(self, frame: np.ndarray | None) -> list[Detection]:
-        """Run detection on a BGR frame and return boxes in frame coordinates."""
+        """Run detection on a BGR frame and return policy-class boxes in frame coordinates."""
         if self.net is None or frame is None:
             return []
 
-        h, w = frame.shape[:2]
-        # Pad to a square canvas (top-left aligned) to preserve the aspect ratio.
-        length = max(h, w)
-        canvas = np.zeros((length, length, 3), np.uint8)
-        canvas[0:h, 0:w] = frame
-        scale = length / INPUT_SIZE
+        started = time.perf_counter()
+        padded, ratio, pad = letterbox(frame, self.input_size)
+        blob = cv2.dnn.blobFromImage(padded, 1 / 255.0, swapRB=True, crop=False)
+        preprocessed = time.perf_counter()
 
-        blob = cv2.dnn.blobFromImage(
-            canvas, 1 / 255.0, (INPUT_SIZE, INPUT_SIZE), swapRB=True, crop=False
-        )
         self.net.setInput(blob)
-        outputs = self.net.forward()
+        output = self.net.forward()
+        inferred = time.perf_counter()
 
-        # YOLOv8 ONNX output: (1, 4 + num_classes, 8400) -> rows of [cx, cy, w, h, scores...]
-        rows = cv2.transpose(outputs[0])
+        # YOLOv8 output: (1, 4 + classes, anchors) -> rows of [cx, cy, w, h, scores...]
+        rows = output[0].T
         if not self._checked_output:
-            self._checked_output = True
-            if rows.shape[1] - 4 != len(self.class_names):
-                logger.warning(
-                    "Model outputs %d classes but %d class names are configured",
-                    rows.shape[1] - 4,
-                    len(self.class_names),
-                )
+            self._check_output(rows.shape[1])
+        detections = self.postprocess(rows, ratio, pad, frame.shape)
+        finished = time.perf_counter()
 
-        boxes: list[list[int]] = []
-        scores: list[float] = []
-        class_ids: list[int] = []
-        for row in rows:
-            # minMaxLoc treats a 1-D array as a column vector: the location is
-            # (0, index). The prototype read element [0] and so always got class 0
-            # (audit item A-22).
-            _, max_score, _, max_loc = cv2.minMaxLoc(row[4:])
-            if max_score > self.confidence_threshold:
-                cx, cy, bw, bh = row[0], row[1], row[2], row[3]
-                boxes.append(
-                    [
-                        int((cx - bw / 2) * scale),
-                        int((cy - bh / 2) * scale),
-                        int(bw * scale),
-                        int(bh * scale),
-                    ]
-                )
-                scores.append(float(max_score))
-                class_ids.append(int(max_loc[1]))
+        self.timings = Timings(
+            preprocess_ms=(preprocessed - started) * 1000,
+            inference_ms=(inferred - preprocessed) * 1000,
+            postprocess_ms=(finished - inferred) * 1000,
+        )
+        return detections
 
-        indices = cv2.dnn.NMSBoxes(boxes, scores, self.confidence_threshold, self.nms_iou_threshold)
+    def postprocess(
+        self,
+        rows: np.ndarray,
+        ratio: float,
+        pad: tuple[int, int],
+        frame_shape: tuple[int, ...],
+    ) -> list[Detection]:
+        """Decode raw model rows ``[cx, cy, w, h, score_0, ...]`` into detections."""
+        if self._policy_columns.size == 0:
+            return []
+        scores = rows[:, 4 + self._policy_columns]
+        best = scores.argmax(axis=1)
+        confidence = scores[np.arange(scores.shape[0]), best]
+        keep = confidence > self.confidence_threshold
+        if not keep.any():
+            return []
 
+        confidence = confidence[keep]
+        class_ids = self._policy_columns[best[keep]]
+        xyxy = unletterbox_boxes(rows[keep, :4].astype(np.float32), ratio, pad, frame_shape)
+
+        # Class-agnostic NMS: one person carries exactly one role.
+        boxes_xywh = np.column_stack((xyxy[:, :2], xyxy[:, 2:] - xyxy[:, :2]))
+        indices = cv2.dnn.NMSBoxes(
+            boxes_xywh.tolist(),
+            confidence.tolist(),
+            self.confidence_threshold,
+            self.nms_iou_threshold,
+            top_k=self.max_detections,
+        )
         detections: list[Detection] = []
-        for i in np.array(indices).flatten():
-            x, y, bw, bh = boxes[i]
-            # The prototype expands boxes upwards to include the head.
-            head = int(bh * HEAD_EXPANSION_RATIO)
+        for i in np.asarray(indices, dtype=np.intp).reshape(-1):
+            x1, y1, x2, y2 = xyxy[i]
+            if x2 - x1 < 1 or y2 - y1 < 1:
+                continue
             detections.append(
-                (
-                    max(0, x),
-                    max(0, y - head),
-                    min(w, x + bw),
-                    min(h, y + bh),
-                    scores[i],
-                    class_ids[i],
-                )
+                (int(x1), int(y1), int(x2), int(y2), float(confidence[i]), int(class_ids[i]))
             )
         return detections

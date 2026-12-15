@@ -1,0 +1,46 @@
+# UniShield 360 detector training recipe.
+#
+# Used by:  python -m unishield_ml train <data.yaml> --recipe ml/configs/yolov8n-policy.yaml
+# Keys are Ultralytics training arguments (https://docs.ultralytics.com/modes/train/).
+#
+# The values reproduce training run 17 (the shipped model), recovered from its
+# checkpoint, with two changes for the three-class policy dataset:
+#   * training starts from COCO-pretrained YOLOv8n instead of run 16, because the
+#     class list changes from seven classes to three;
+#   * early stopping (patience) ends training when validation stops improving.
+
+model: yolov8n.pt          # starting weights; use a UniShield .pt to fine-tune further
+epochs: 100
+patience: 20               # stop after 20 epochs without improvement
+imgsz: 640                 # must stay 640: the backend reads the size from the export
+batch: 16
+optimizer: auto            # AdamW for short schedules, SGD for long ones
+weight_decay: 0.0005
+momentum: 0.937
+warmup_epochs: 3
+cos_lr: false
+lrf: 0.01
+
+# Loss gains
+box: 7.5
+cls: 0.5
+dfl: 1.5
+
+# Augmentation. Horizontal flips are safe: no policy depends on left or right.
+# Colour (hue) augmentation stays small, because the uniform is defined by colour
+# (white shirt, grey or black trousers).
+hsv_h: 0.015
+hsv_s: 0.7
+hsv_v: 0.4
+translate: 0.1
+scale: 0.5
+fliplr: 0.5
+mosaic: 1.0
+close_mosaic: 10
+erasing: 0.4
+
+# Reproducibility
+seed: 0
+deterministic: true
+amp: true
+plots: true

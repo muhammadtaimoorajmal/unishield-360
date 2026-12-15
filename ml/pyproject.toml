@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=75", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "unishield-ml"
+version = "0.9.0"
+description = "UniShield 360 model tooling: data capture, labelling, dataset checks, evaluation and benchmarks"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "AGPL-3.0-only"
+authors = [{ name = "Muhammad Taimoor Ajmal" }]
+# The tools run the backend's own detector (app.cv), so evaluation measures exactly
+# what the product runs. Install the backend first: pip install -e backend
+dependencies = [
+    "numpy>=2.0,<3.0",
+    "opencv-python-headless>=4.10,<6.0",
+    "pyyaml>=6.0,<7.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.3", "ruff>=0.9"]
+# Training and export. Ultralytics is AGPL-3.0 and brings PyTorch (large download).
+train = ["ultralytics>=8.3,<9"]
+
+[project.scripts]
+unishield-ml = "unishield_ml.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["unishield_ml*"]
+
+# ---------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["unishield_ml", "app"]

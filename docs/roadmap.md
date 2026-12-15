@@ -30,8 +30,8 @@ The highest-priority product capability: an administrator or security officer wa
 
 | # | Module | Scope | Status |
 | --- | --- | --- | --- |
-| 9 | Class taxonomy & evaluation | One class registry shared by training and inference, the meaning of every class, held-out test set, per-class metrics, leakage check, reproducible training and export scripts | ⏳ |
-| 10 | Inference engine | ONNX Runtime with hardware acceleration where available, vectorised post-processing, correct letterboxing, frame skipping under load, benchmarks with frames-per-second targets | ⏳ |
+| 9 | Class taxonomy & evaluation | One class registry shared by training and inference, the meaning of every class, held-out test set, per-class metrics, leakage check, reproducible training and export scripts | ✅ `v0.9.0` |
+| 10 | Inference engine | ONNX Runtime with hardware acceleration where available, frame skipping under load, frames-per-second targets checked by the benchmark (vectorised decoding and training-identical letterboxing shipped early, in v0.9.0) | ⏳ |
 | 11 | Multi-object tracking | ByteTrack, temporal label smoothing so one bad frame never flips a person's class, track lifecycle | ⏳ |
 | 12 | Camera management | Camera registry (webcam / RTSP / video file), one background worker per camera, automatic reconnection, per-camera health and frame rate | ⏳ |
 | 13 | Gender-mixing engine | Pixel-to-metre calibration per camera, 5 m default distance, minimum duration, walking-together detection from shared movement, zones, evidence that shows both people | ⏳ |

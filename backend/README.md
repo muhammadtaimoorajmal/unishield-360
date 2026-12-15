@@ -14,7 +14,7 @@ backend/
 │   ├── models/              SQLAlchemy ORM models and enums
 │   ├── schemas/             Pydantic request/response models
 │   ├── services/            Business logic (timetable generation, eligibility)
-│   ├── cv/                  Detector, class interpretation, tracker, proximity rule, video pipeline
+│   ├── cv/                  Model metadata, class taxonomy, detector, tracker, proximity rule, video pipeline
 │   └── api/
 │       ├── router.py        Aggregates all routers
 │       └── routes/          health, users, violations, attendance, stream
@@ -88,7 +88,9 @@ Settings are read from environment variables prefixed `UNISHIELD_`, or from `bac
 | `UNISHIELD_MODEL_PATH` | `ml/weights/unishield-yolov8n.onnx` | Detector model |
 | `UNISHIELD_CAMERA_ENABLED` | `true` | Start the video pipeline on startup |
 | `UNISHIELD_CAMERA_SOURCE` | `0` | Webcam index, stream URL or video file |
-| `UNISHIELD_DETECTION_CONFIDENCE` | `0.4` | Minimum detection score |
+| `UNISHIELD_DETECTION_CONFIDENCE` | `0.4` | Minimum detection score; events record the detection's real confidence |
+| `UNISHIELD_DETECTION_NMS_IOU` | `0.4` | Overlap above which two boxes count as the same person |
+| `UNISHIELD_DETECTION_HEAD_EXPANSION` | `0.45` | Extend boxes upwards by this share of their height, so the overlay frames the head (`0` keeps the model's box) |
 | `UNISHIELD_PROXIMITY_THRESHOLD_PX` | `150` | Proximity rule distance, in pixels |
 | `UNISHIELD_VIOLATION_COOLDOWN_SECONDS` | `60` | Minimum gap between repeated events for the same track |
 
@@ -187,5 +189,4 @@ Tests that need the real model weights use the `requires_model` marker and are s
 These are tracked in the [project audit](../docs/project-audit.md) and fixed in later modules:
 
 - The sign-in rate limiter is kept in memory per process; it becomes shared (Redis) in Module 16.
-- The detector's garment classes (`Civilian`, `Formal`, `Org Shirt`, `Uniform`) are detected but do not drive policy until the class taxonomy is settled in Module 9.
 - Editing a course regenerates its sessions and discards marked attendance (Module 21).

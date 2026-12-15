@@ -95,5 +95,5 @@ These points need a decision before the product is sold. The technical work is p
 | Component | License | Implication |
 | --- | --- | --- |
 | UniShield 360 source code | AGPL-3.0 (copyright: the author) | As the copyright holder, the author can sell the product under a separate commercial license (dual licensing). Third parties who use the public AGPL code must publish their changes |
-| Detector trained with Ultralytics YOLOv8 | AGPL-3.0 (Ultralytics) | Commercial, closed-source distribution requires an **Ultralytics Enterprise License**, or the detector can be retrained with a permissively licensed architecture (Apache-2.0). Decided in Module 9 |
+| Detector trained with Ultralytics YOLOv8 | AGPL-3.0 (Ultralytics) | Selling the product under AGPL-3.0, with source code available to customers, is allowed. Closed-source distribution of a YOLOv8-trained model requires an **Ultralytics Enterprise License**. Since v0.9.0 the product reads classes from any YOLO-format ONNX model, so the detector can instead be retrained with a permissively licensed architecture without code changes. **Owner's decision, needed before the first closed-source sale** |
 | Face detection and recognition models | Varies | Many popular face-recognition models are licensed for *non-commercial use only*. Modules 18–19 will use only models whose licenses allow commercial use |

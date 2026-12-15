@@ -34,6 +34,8 @@ Every new endpoint must declare who may call it (`require_roles(...)` or `Curren
 
 For the frontend, run `npm run typecheck` and `npm run lint` (zero warnings allowed) from `frontend/`, and call the API only through `src/lib/api.ts`.
 
+The ML tooling installs on top of the backend (`pip install -e backend` then `pip install -e "ml[dev]"`). Before a pull request that touches `ml/` or `backend/app/cv/`, run `pytest`, `ruff check .` and `ruff format --check .` from `ml/`. Never commit images, videos, labels or evaluation reports of real people: `ml/datasets/` and `ml/runs/` are git-ignored for that reason. See [docs/model-evaluation.md](docs/model-evaluation.md).
+
 Every push and pull request runs the same checks in GitHub Actions, plus the backend tests on PostgreSQL, CodeQL and a Docker build; a pull request needs them green. If you change backend dependencies in `pyproject.toml`, regenerate `backend/requirements.lock` with `python scripts/lock_backend.py` (needs Docker).
 
 Use `python -m app.db seed` for demo data; never commit or share real student data. Every model change needs an Alembic migration. Follow the workflow in [docs/database.md](docs/database.md#writing-a-new-migration), which ends with `alembic check` reporting no differences.

@@ -11,6 +11,8 @@ import math
 from collections.abc import Sequence
 from typing import Any
 
+from app.cv.taxonomy import Gender
+
 Box = Sequence[float]
 
 
@@ -34,7 +36,7 @@ class GenderProximityAnalyzer:
         flags: list[dict[str, Any]] = []
         for i, first in enumerate(tracked):
             for second in tracked[i + 1 :]:
-                if {first.get("gender"), second.get("gender")} != {"Male", "Female"}:
+                if {first.get("gender"), second.get("gender")} != {Gender.MALE, Gender.FEMALE}:
                     continue
                 distance = center_distance(first["box"], second["box"])
                 if distance < self.proximity_threshold:

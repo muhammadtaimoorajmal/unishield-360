@@ -2,7 +2,7 @@
 
 This document describes the system **as it is today** and the **target architecture** the rebuild is moving towards. It is updated as modules land.
 
-## Current architecture (v0.8.0)
+## Current architecture (v0.9.0)
 
 ```mermaid
 flowchart TB
@@ -13,8 +13,8 @@ flowchart TB
         AUTH["Auth & RBAC<br/>app/api/deps.py · JWT + refresh rotation · owner > admin"]
         MEDIA["/api/v1/media (admin, security)"]
         VP["VideoPipeline thread<br/>app/cv/pipeline.py"]
-        DET["PersonDetector<br/>YOLOv8n ONNX via OpenCV DNN"]
-        CLS["Class interpretation<br/>app/cv/classes.py"]
+        DET["PersonDetector<br/>YOLOv8n ONNX via OpenCV DNN<br/>scores policy classes only"]
+        CLS["Class taxonomy<br/>app/cv/taxonomy.py · names from model metadata"]
         TRK["CentroidTracker"]
         PROX["GenderProximityAnalyzer<br/>pairwise pixel distance"]
         REST["REST routes<br/>app/api/routes/*"]
@@ -65,7 +65,7 @@ flowchart TB
 | `app/models/` | `User`, `RefreshToken`, `AuditEvent`, `Course`, `Enrollment`, `ClassSession`, `AttendanceRecord`, `Violation`, plus `StrEnum` value sets. Enums, uniqueness, ranges and cascades are enforced by the database |
 | `app/schemas/` | Pydantic request and response models, grouped by domain |
 | `app/services/` | `auth.py` (credential checks, session issue, refresh rotation with reuse detection, revocation, signed-in devices), `access.py` (who may manage which accounts and grant which roles), `audit.py` (the audit trail), `timetable.py` (session generation, enrollment coverage, attendance rows) and `eligibility.py` (percentages and bands) — pure logic, unit-tested without HTTP |
-| `app/cv/` | `detector.py` ONNX inference and NMS; `classes.py` the 7 model classes and how each is interpreted; `tracker.py`; `proximity.py`; `pipeline.py` the capture thread, overlays, event recording and MJPEG frame sharing |
+| `app/cv/` | `model_info.py` reads class names and export details from the ONNX file's metadata; `taxonomy.py` maps class names to the three policy roles (`male_compliant`, `male_violation`, `female`) and ignores every other class; `detector.py` training-identical letterbox, ONNX inference, vectorised decoding restricted to policy classes, and NMS, with per-stage timings; `tracker.py`; `proximity.py`; `pipeline.py` the capture thread, overlays, event recording with the detection's confidence, and MJPEG frame sharing. The ML tooling in `ml/` (evaluation, datasets, training) reuses this detector, see [model-evaluation.md](model-evaluation.md) |
 | `app/api/` | `deps.py` authentication (bearer or cookie + CSRF) and `require_roles`. Routes: `health`, `auth`, `users` (and the `/api/v1/audit` access log), `media`, `violations`, `attendance` (and the legacy `/api/v1/attendance/{id}` route), `stream` (MJPEG and the WebSocket placeholder) |
 
 ### Request lifecycle
