@@ -78,7 +78,9 @@ To build the images from source instead of pulling them, run `docker compose up 
 
    Restore a dump with `docker compose exec -T db pg_restore -U unishield -d unishield --clean < file.dump`.
 
-5. **Logs.** All services log to standard output (the backend and the proxy as JSON): `docker compose logs -f backend`.
+5. **PostgreSQL major upgrades.** The stack pins PostgreSQL 17. A newer major version cannot open an existing data volume, so upgrade deliberately: take a `pg_dump` (step 4), stop the stack, change the `db` image, remove the `unishield_pgdata` volume, start the stack and restore the dump.
+
+6. **Logs.** All services log to standard output (the backend and the proxy as JSON): `docker compose logs -f backend`.
 
 ## Cameras
 
