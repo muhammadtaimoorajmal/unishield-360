@@ -117,7 +117,7 @@ def _record_builds(
 ):
     attempts: list[tuple[str, str]] = []
 
-    def fake_build(name, model_path, device, threads, precision):
+    def fake_build(name, model_path, device, threads, precision, output=None):
         attempts.append((name, device))
         if name in failing or (no_gpu and device == "gpu"):
             raise EngineError(f"{name} unavailable")

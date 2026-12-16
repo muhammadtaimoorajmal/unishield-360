@@ -6,6 +6,59 @@ Each `0.N.0` release corresponds to roadmap module *N* (see [`docs/roadmap.md`](
 
 ## [Unreleased]
 
+## [0.11.0] — 2026-12-16 · Module 11: Perception engine
+
+Gender mixing and uniform detection now work on real-world footage from any camera. Tested on 19 real clips of people walking, the custom model shipped until now raised none of the expected events (0 of 31 checks). The new perception engine raises all of them and no false ones (31 of 31), on an Intel GPU and on a plain CPU alike:
+
+- a man and a woman walking together are flagged for gender mixing, and the man is checked for uniform;
+- a woman alone raises nothing;
+- a man alone is checked for uniform only: a white shirt with grey or black trousers passes, anything else is flagged.
+
+### Added
+
+- **General perception stack** (`UNISHIELD_DETECTOR=general`, the new default), built on pretrained, openly licensed models that need no training on institution footage:
+  - **YOLOX person detection** (`app/cv/person_detector.py`; Megvii, Apache-2.0): nano, tiny (default) and s, the official ONNX exports, on every inference engine;
+  - **SigLIP recognition** (`app/cv/recognition.py`; Google, Apache-2.0), used zero-shot. Each person is compared with written descriptions: *a man* or *a woman*, and the uniform against other outfits for the whole body, the upper body and the lower body. On Intel GPUs and NPUs it runs the FP16 encoder through OpenVINO, on CPUs the INT8 encoder through ONNX Runtime;
+  - **recognition on a background thread** (`RecognitionWorker`). New people are looked at first, then undecided ones, and decided people are re-checked every 2 seconds. The video never waits, and the queue can never fall behind;
+  - **multi-look evidence** (`app/cv/evidence.py`). Each person keeps their last 8 looks, and decisions need at least 2, so one bad frame never flips a person's gender or uniform. People too small to judge are not judged: gender needs 96 pixels of height, the uniform 160.
+- **The uniform is described in words.** `UNISHIELD_UNIFORM_TOP`, `UNISHIELD_UNIFORM_BOTTOMS` and `UNISHIELD_UNIFORM_THRESHOLD` change the policy without retraining anything. The default descriptions' embeddings ship with the backend (`app/cv/data/prompt_bank.npz`, 120 KB). Other descriptions are encoded at start-up by the optional SigLIP text encoder, tokenised by a dependency-free tokeniser (`app/cv/tokenizer.py`).
+- **Gender mixing in metres.** Each person's distance from the camera is estimated from the lens's field of view (`UNISHIELD_CAMERA_HFOV_DEG`, default 70°) and their height in the picture (`UNISHIELD_PERSON_HEIGHT_M`, 1.7 m). A man and a woman within `UNISHIELD_MIXING_DISTANCE_M` (5 m) for `UNISHIELD_MIXING_MIN_SECONDS` (1 s) raise one event per pair, which states the distance and duration. Short misses of up to a second do not reset the timer, so people walking together are followed through a passer-by.
+- `UNISHIELD_MIXING_ENABLED` and `UNISHIELD_UNIFORM_ENABLED` switch each policy off, and `UNISHIELD_RECOGNITION_ENABLED`, `UNISHIELD_RECOGNITION_DEVICE` and `UNISHIELD_RECOGNITIONS_PER_FRAME` control recognition.
+- **Scenario runner** (`python -m app.cv scenarios FOLDER --manifest FILE`). It plays labelled clips through the live pipeline in video time, scores each expected event, and writes JSON reports and event snapshots. Institutions can use it to check UniShield on their own cameras ([guide](docs/scenario-testing.md)).
+- **`scripts/download_models.py`** downloads the models in bundles (`general`, `gpu`, `accurate`, `text`, `custom`, `custom-training`) from their publishers, at pinned versions, with SHA-256 verification. `scripts/download_weights.py` remains as a wrapper for the custom model.
+- The monitoring page shows the detector and recogniser in use, the recognition time per person and the number of people in view. The legend shows each person's status colour: man in uniform, man not in uniform, woman, checking. All in English and Urdu.
+- `GET /api/v1/video_feed/status` reports `detector`, `recognizer`, `recognition` (`recogniser`, `detector` or `off`), `recognition_ms` and `people`.
+- New guides: [models](docs/models.md), with the stack, speed, accuracy, limitations and third-party notices, and [scenario testing](docs/scenario-testing.md).
+
+### Changed
+
+- **Tracking is ByteTrack** (`app/cv/tracker.py`): a Kalman filter per person and two-stage association that uses low-score detections to keep people through partial occlusion. It replaces the centroid tracker.
+- **Frames keep their shape.** Frames are scaled to fit the processing size instead of being stretched to it, so portrait phones and 4K cameras are no longer squashed (audit A-27). Recognition crops come from the full-resolution frame.
+- Video labels show each person's status (*Checking*, *Woman*, *Man · uniform*, *Man · no uniform*). A filled tag on the line between a man and a woman gives their distance.
+- Event details are written in plain words, for example "Man (track 3) and woman (track 4) within 2.1 m for 1 s".
+- The custom policy-class detector remains available as `UNISHIELD_DETECTOR=custom`. Its classes now feed the same evidence windows, so it also needs two agreeing frames.
+- `/health/ready` names any missing model file and the command that downloads it. The API keeps running without models.
+- The Docker image contains the `general` and `custom` model bundles. CI caches the models.
+- The default models are Apache-2.0, so the product no longer depends on an AGPL-licensed model for closed-source distribution ([licensing notes](docs/product.md#licensing-notes-for-commercial-sale)).
+
+### Removed
+
+- `UNISHIELD_PROXIMITY_THRESHOLD_PX`. The gender-mixing distance is now set in metres.
+
+### Fixed
+
+- A video file used as the camera could play a burst of frames after a slow step. Playback now catches up by at most one frame (audit A-28).
+
+### Performance
+
+On a laptop with an Intel Core i5-1334U:
+
+| | Intel Iris Xe (OpenVINO) | CPU (ONNX Runtime) |
+| --- | ---: | ---: |
+| YOLOX-tiny person detection | 13.9 ms | 21.7 ms |
+| SigLIP, per person look (background) | 36–41 ms | about 77 ms |
+| Live pipeline, every person recognised | 27 fps, 55 ms camera to screen | 19 fps, 79 ms (Docker) |
+
 ## [0.10.0] — 2026-12-15 · Module 10: Inference engine
 
 ### Added
@@ -353,7 +406,8 @@ End to end, the live pipeline on that laptop runs at the camera's full 30 frames
 - Obsolete scripts: a broken seed script, an ad-hoc migration, scratch test scripts and an empty `test.db`.
 - Orphaned bytecode from deleted classifiers and unused `create-next-app` assets.
 
-[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.7.0...v0.8.0

@@ -24,6 +24,9 @@ const CAMERA_SETTING = "UNISHIELD_CAMERA_ENABLED";
 const LEGEND: { swatch: string; label: MessageKeys }[] = [
   { swatch: "bg-[#28aa3c]", label: "monitoring.legend.compliant" },
   { swatch: "bg-[#dc2828]", label: "monitoring.legend.violation" },
+  { swatch: "bg-[#963caa]", label: "monitoring.legend.woman" },
+  { swatch: "bg-[#1e78c8]", label: "monitoring.legend.man" },
+  { swatch: "bg-[#828282]", label: "monitoring.legend.checking" },
   { swatch: "h-0.5 rounded-none bg-[#dc2828]", label: "monitoring.legend.proximity" },
 ];
 
@@ -184,8 +187,35 @@ export function LiveMonitoring() {
                 <DetailRow label={t("monitoring.pipeline.detection")}>
                   <Milliseconds value={stats?.model_loaded ? stats.inference_ms : undefined} />
                 </DetailRow>
-                <DetailRow label={t("monitoring.pipeline.engine")}>
-                  {video.data?.engine ? <Engine label={video.data.engine} /> : <Dash />}
+                <DetailRow label={t("monitoring.pipeline.detector")}>
+                  {video.data?.engine ? (
+                    <Engine
+                      label={video.data.detector ? `${video.data.detector} · ${video.data.engine}` : video.data.engine}
+                    />
+                  ) : (
+                    <Dash />
+                  )}
+                </DetailRow>
+                <DetailRow label={t("monitoring.pipeline.recognition")}>
+                  {video.data?.recognizer ? (
+                    <Engine label={video.data.recognizer} />
+                  ) : video.data?.recognition === "detector" ? (
+                    <span className="whitespace-normal text-muted-foreground">{t("monitoring.pipeline.builtIn")}</span>
+                  ) : (
+                    <Dash />
+                  )}
+                </DetailRow>
+                <DetailRow label={t("monitoring.pipeline.recognitionTime")}>
+                  {stats?.recognizer && stats.recognition_ms > 0 ? (
+                    <span className="tabular">
+                      {t("monitoring.pipeline.perPerson", { value: formatNumber(Math.round(stats.recognition_ms)) })}
+                    </span>
+                  ) : (
+                    <Dash />
+                  )}
+                </DetailRow>
+                <DetailRow label={t("monitoring.pipeline.people")}>
+                  {stats ? <span className="tabular">{formatNumber(stats.people)}</span> : <Dash />}
                 </DetailRow>
                 <DetailRow label={t("monitoring.pipeline.skipped")}>
                   {stats ? (
@@ -259,6 +289,7 @@ function Dash() {
 
 /**
  * "openvino · GPU (Intel Iris Xe Graphics)": the engine, then the device on its own line.
+ * Also used for "YOLOX-tiny · openvino · GPU": the model, then where it runs.
  * Each line follows the page direction; the names inside are isolated left-to-right text.
  */
 function Engine({ label }: { label: string }) {

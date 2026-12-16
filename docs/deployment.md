@@ -4,7 +4,7 @@ UniShield 360 ships as two container images, published to the GitHub Container R
 
 | Image | Contents |
 | --- | --- |
-| `ghcr.io/muhammadtaimoorajmal/unishield-360-backend` | FastAPI API, pinned and hash-checked dependencies, the verified detector model. Runs as an unprivileged user; data in `/data` |
+| `ghcr.io/muhammadtaimoorajmal/unishield-360-backend` | FastAPI API, pinned and hash-checked dependencies, and the checksum-verified models (YOLOX person detector, SigLIP recogniser for CPUs, and the optional custom detector). Runs as an unprivileged user; data in `/data` |
 | `ghcr.io/muhammadtaimoorajmal/unishield-360-frontend` | Next.js web app (standalone server). Runs as an unprivileged user |
 
 Tags: `latest` and `X.Y.Z` / `X.Y` for releases, `edge` for the newest `main` build, and `sha-<commit>` for every build. Every image is multi-architecture (`linux/amd64` and `linux/arm64`, each built natively) and carries an SBOM and signed build provenance.
@@ -98,15 +98,20 @@ On Linux hosts a USB camera can be passed through by adding `devices: ["/dev/vid
 
 For a development machine with a webcam, run the backend natively (see the [README](../README.md#get-started)). Several cameras per installation and dedicated video workers arrive in Module 12.
 
+Set each camera's lens width so distances in metres are estimated correctly: `UNISHIELD_CAMERA_HFOV_DEG` is the horizontal field of view from the camera's data sheet (typical values: 60–80° for fixed CCTV lenses, 90–110° for wide-angle ones). The policies themselves (`UNISHIELD_MIXING_*`, `UNISHIELD_UNIFORM_*`) are listed in [`backend/.env.example`](../backend/.env.example) and described in [models.md](models.md).
+
+Before relying on the system, record a few minutes from each camera position and check it with the [scenario runner](scenario-testing.md).
+
 ### Detection speed
 
-The backend image runs the model with ONNX Runtime on the CPU (about 27 frames per second on a recent laptop processor; the start-up log and `/health/ready` name the engine). For more speed:
+The backend image runs on the CPU with ONNX Runtime: person detection with YOLOX-tiny and recognition with the INT8 SigLIP encoder. On a recent laptop processor a container reaches about 19 frames per second with about 80 ms from camera to screen. The start-up log and `/health/ready` name the engines. For more speed:
 
-- **Intel graphics or NPU** (most Intel laptops and mini PCs): run the backend natively with `pip install -e ".[openvino]"`. On an Iris Xe laptop this reaches about 60 frames per second of detection, more than a 30 fps camera delivers.
+- **Intel graphics or NPU** (most Intel laptops and mini PCs): run the backend natively with `pip install -e ".[openvino]"` and the `gpu` model bundle (`python scripts/download_models.py`). On an Iris Xe laptop the full pipeline runs at about 27 frames per second with 55 ms from camera to screen.
 - **NVIDIA GPU:** run the backend natively with `onnxruntime-gpu` installed in place of `onnxruntime`.
+- **A smaller detector:** `UNISHIELD_PERSON_MODEL=yolox-nano` is about 40% faster than the default but misses more distant people.
 - **Several CPU cores per camera:** set `UNISHIELD_INFERENCE_THREADS` to divide the cores between processes.
 
-Measure the server with `python -m unishield_ml benchmark --compare` before choosing hardware; see [model-evaluation.md](model-evaluation.md#speed).
+Speed figures for every model are in [models.md](models.md#speed).
 
 ## Configuration reference
 
@@ -122,6 +127,10 @@ The Compose settings are documented in [`.env.example`](../.env.example). Every 
 | `UNISHIELD_COOKIE_SECURE` | `true` | HTTPS-only cookies (browsers accept them on `http://localhost`) |
 | `UNISHIELD_CAMERA_ENABLED` / `_SOURCE` / `_ID` | `false` / `0` / `camera-1` | Video source |
 | `UNISHIELD_INFERENCE_ENGINE` / `_THREADS` | `auto` / `0` | Inference engine and CPU threads |
+| `UNISHIELD_DETECTOR` / `UNISHIELD_PERSON_MODEL` | `general` / `yolox-tiny` | Perception stack and person detector size |
+| `UNISHIELD_CAMERA_HFOV_DEG` | `70` | Lens field of view, for distances in metres |
+| `UNISHIELD_MIXING_ENABLED` / `_DISTANCE_M` / `_MIN_SECONDS` | `true` / `5` / `1` | Gender-mixing policy |
+| `UNISHIELD_UNIFORM_ENABLED` / `_TOP` / `_BOTTOMS` | `true` / `white shirt` / `black trousers,grey trousers,dark grey trousers` | Uniform policy (men only). A description other than the built-in ones needs the `text` model bundle: run `python scripts/download_models.py general text --dest models` and mount `./models` at `/opt/unishield/models` in the backend service |
 | `UNISHIELD_IMAGE_REGISTRY` / `UNISHIELD_VERSION` | `ghcr.io/muhammadtaimoorajmal` / `latest` | Which images to run |
 
 ## Building images yourself

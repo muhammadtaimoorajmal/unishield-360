@@ -65,14 +65,27 @@ class Settings(BaseSettings):
     database_backup_on_migrate: bool = True
 
     # --- Computer vision ---------------------------------------------------
-    model_path: Path = REPO_ROOT / "ml" / "weights" / "unishield-yolov8n.onnx"
     camera_enabled: bool = True
     camera_id: str = "webcam"
     camera_source: str = "0"
     camera_mirror: bool = True
     camera_reconnect_seconds: float = Field(default=5.0, gt=0)
+    # Processing size: frames are scaled to fit inside it, keeping their shape.
     frame_width: int = Field(default=640, gt=0)
     frame_height: int = Field(default=480, gt=0)
+    # Horizontal field of view of the camera lens, used to estimate distances in
+    # metres (70 degrees suits most webcams and CCTV cameras).
+    camera_hfov_deg: float = Field(default=70.0, ge=10.0, le=170.0)
+
+    # Detector: "general" finds people with a pretrained person detector and
+    # recognises gender and uniform per person (works on any footage); "custom" uses
+    # a model trained on the policy classes (UNISHIELD_MODEL_PATH).
+    detector: Literal["general", "custom"] = "general"
+    # Folder of the downloaded models (python scripts/download_models.py).
+    models_dir: Path = REPO_ROOT / "models"
+    person_model: Literal["yolox-nano", "yolox-tiny", "yolox-s"] = "yolox-tiny"
+    person_confidence: float = Field(default=0.5, ge=0.05, le=0.95)
+    model_path: Path = REPO_ROOT / "ml" / "weights" / "unishield-yolov8n.onnx"
     # Inference engine: auto picks the fastest that works here (OpenVINO on an Intel
     # GPU/NPU when installed, then ONNX Runtime, then OpenCV). See app/cv/inference.py.
     inference_engine: Literal["auto", "onnxruntime", "openvino", "opencv"] = "auto"
@@ -83,17 +96,37 @@ class Settings(BaseSettings):
     inference_precision: Literal["auto", "f32", "f16"] = "auto"
     # JPEG quality of the live stream (lower = less bandwidth per viewer).
     stream_jpeg_quality: int = Field(default=80, ge=30, le=100)
+    # Custom model only: score threshold, NMS overlap and upward box extension.
     detection_confidence: float = Field(default=0.4, ge=0.0, le=1.0)
     detection_nms_iou: float = Field(default=0.4, ge=0.0, le=1.0)
-    # Boxes are extended upwards by this share of their height before tracking and
-    # drawing, so the overlay frames the whole person (0 keeps the model's box).
     detection_head_expansion: float = Field(default=0.45, ge=0.0, le=1.0)
-    proximity_threshold_px: float = Field(default=150.0, gt=0)
+
+    # Person recognition (general detector): gender and uniform per tracked person.
+    recognition_enabled: bool = True
+    recognition_device: Literal["auto", "cpu", "gpu", "npu"] = "auto"
+    # People looked at per frame; more decides faster but costs more compute.
+    recognitions_per_frame: int = Field(default=2, ge=1, le=16)
+
+    # Uniform policy (men only), described in words.
+    uniform_enabled: bool = True
+    uniform_top: str = Field(default="white shirt", min_length=2, max_length=80)
+    uniform_bottoms: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["black trousers", "grey trousers", "dark grey trousers"]
+    )
+    uniform_threshold: float = Field(default=0.02, ge=-0.2, le=0.2)
+
+    # Gender-mixing policy: a man and a woman within this distance for this long.
+    mixing_enabled: bool = True
+    mixing_distance_m: float = Field(default=5.0, gt=0, le=50)
+    mixing_min_seconds: float = Field(default=1.0, ge=0, le=60)
+    # Average body height used as the scale for distance estimates.
+    person_height_m: float = Field(default=1.7, ge=1.0, le=2.2)
+
     violation_cooldown_seconds: float = Field(default=60.0, ge=0)
 
-    @field_validator("cors_origins", mode="before")
+    @field_validator("cors_origins", "uniform_bottoms", mode="before")
     @classmethod
-    def _split_origins(cls, value: object) -> object:
+    def _split_lists(cls, value: object) -> object:
         """Accept a comma-separated string as well as a JSON list."""
         if isinstance(value, str):
             stripped = value.strip()

@@ -62,31 +62,14 @@ OPENAPI_TAGS = [
 
 def _start_pipeline(application: FastAPI, settings: Settings) -> None:
     # Imported lazily so the API can start without the CV stack in tests.
-    from app.cv.detector import PersonDetector
-    from app.cv.pipeline import VideoPipeline
+    from app.cv.factory import build_pipeline, build_recognizer_or_none, missing_model_files
 
-    detector = PersonDetector(
-        settings.model_path,
-        confidence_threshold=settings.detection_confidence,
-        nms_iou_threshold=settings.detection_nms_iou,
-        engine=settings.inference_engine,
-        device=settings.inference_device,
-        threads=settings.inference_threads,
-        precision=settings.inference_precision,
-    )
-    pipeline = VideoPipeline(
-        camera_id=settings.camera_id,
-        source=settings.camera_source_value,
-        detector=detector,
-        session_factory=application.state.session_factory,
-        snapshot_dir=settings.violations_dir,
-        frame_size=(settings.frame_width, settings.frame_height),
-        mirror=settings.camera_mirror,
-        proximity_threshold_px=settings.proximity_threshold_px,
-        cooldown_seconds=settings.violation_cooldown_seconds,
-        reconnect_seconds=settings.camera_reconnect_seconds,
-        head_expansion=settings.detection_head_expansion,
-        jpeg_quality=settings.stream_jpeg_quality,
+    for path in missing_model_files(settings):
+        logger.error("Model file missing: %s (run: python scripts/download_models.py)", path)
+    pipeline = build_pipeline(
+        settings,
+        application.state.session_factory,
+        recognizer=build_recognizer_or_none(settings),
     )
     pipeline.start()
     application.state.pipeline = pipeline

@@ -1,6 +1,8 @@
 # Model evaluation and data guide
 
-This guide explains how UniShield 360 measures its detector honestly, how to collect and label the images that measurement needs, and how to retrain the model reproducibly. It is written for the institution's project team and for anyone who maintains the model.
+This guide is for the optional **custom detector** (`UNISHIELD_DETECTOR=custom`), a YOLOv8n model trained on the policy classes. The default perception stack needs no training; it is described in [models.md](models.md) and checked on real footage with the [scenario runner](scenario-testing.md), which also works for a custom model.
+
+This guide explains how UniShield 360 measures a custom detector honestly, how to collect and label the images that measurement needs, and how to retrain the model reproducibly. It is written for the institution's project team and for anyone who maintains the model.
 
 The tools described here live in [`ml/`](../ml/README.md) and are run with `python -m unishield_ml <command>`.
 
@@ -54,7 +56,7 @@ Install the tools once, after the backend:
 ```bash
 pip install -e backend
 pip install -e "ml[dev]"
-python scripts/download_weights.py
+python scripts/download_models.py custom
 ```
 
 Then:
@@ -180,7 +182,7 @@ python -m unishield_ml evaluate ml/datasets/campus-v1/data.yaml --split test \
     --model ml/runs/<run>/weights/unishield-yolov8n.onnx
 ```
 
-A new model is adopted only if it does at least as well as the current one on the same test split. To ship it, publish the ONNX file as a release asset and update `ml/weights/SHA256SUMS` and `scripts/download_weights.py`.
+A new model is adopted only if it does at least as well as the current one on the same test split. To ship it, publish the ONNX file as a release asset and update `ml/weights/SHA256SUMS` and the catalogue in `scripts/download_models.py`.
 
 ## Speed
 

@@ -1,11 +1,14 @@
-"""Background video pipeline: capture → detect → track → policy rules → events.
+"""Background video pipeline: capture → detect → track → recognise → policy rules → events.
 
 Two threads keep live video smooth and current:
 
 * the **capture** thread reads the camera as fast as it delivers frames and keeps
   only the newest one, so a slow step never builds up a backlog of old frames;
 * the **processing** thread always takes the newest frame, runs detection, tracking
-  and the policy rules, and publishes the annotated frame.
+  and the policy rules, and publishes the annotated frame;
+* the **recognition** thread (:class:`~app.cv.recognition.RecognitionWorker`) looks
+  at a few people per frame and decides, over several looks, whether each is a man or
+  a woman and whether a man wears the uniform. The video never waits for it.
 
 When processing is slower than the camera, frames are dropped (and counted) instead
 of queued, so the picture on screen is never more than one frame behind. Events are
@@ -34,17 +37,26 @@ import cv2
 import numpy as np
 from sqlalchemy.orm import Session
 
-from app.cv.detector import Detection, PersonDetector
-from app.cv.proximity import GenderProximityAnalyzer
-from app.cv.taxonomy import Gender
-from app.cv.tracker import CentroidTracker
+from app.cv.detector import Detection
+from app.cv.evidence import EvidenceBook
+from app.cv.proximity import CameraModel, GenderMixingAnalyzer
+from app.cv.recognition import (
+    AttributeRecognizer,
+    Observation,
+    RecognitionJob,
+    RecognitionWorker,
+    person_crops,
+)
+from app.cv.taxonomy import ClassMeaning, Gender
+from app.cv.tracker import ByteTracker
 from app.models import Violation
 from app.models.enums import ViolationType
 
 logger = logging.getLogger(__name__)
 
-# Detector boxes are extended upwards by this share of their height before tracking
-# and drawing, as the prototype did, so the overlay frames the whole person.
+# Boxes of the custom policy-class model are extended upwards by this share of their
+# height before tracking and drawing, as the prototype did, so the overlay frames the
+# whole person. The general person detector already frames the whole person.
 DEFAULT_HEAD_EXPANSION = 0.45
 MAX_CONSECUTIVE_READ_FAILURES = 30
 MJPEG_BOUNDARY = "frame"
@@ -55,7 +67,11 @@ VIDEO_FILE_SUFFIXES = frozenset(
 # Weight of the newest sample in the moving averages of rates and latencies.
 SMOOTHING = 0.1
 
+# Overlay colours (BGR). The monitoring page legend uses the same colours.
 GREEN, RED, WHITE = (60, 170, 40), (40, 40, 220), (255, 255, 255)
+VIOLET, BLUE, GREY = (170, 60, 150), (200, 120, 30), (130, 130, 130)
+#: Margin given to one detection of the custom model's policy classes.
+CLASS_EVIDENCE = 0.05
 
 
 @dataclass(slots=True)
@@ -87,6 +103,12 @@ class PipelineStatus:
     inference_ms: float = 0.0
     #: Time from a frame leaving the camera to its annotated version being published.
     latency_ms: float = 0.0
+    #: Person recogniser and its device, e.g. ``SigLIP · openvino · GPU``.
+    recognizer: str = ""
+    #: Recogniser time per crop.
+    recognition_ms: float = 0.0
+    #: People tracked in the latest frame.
+    people: int = 0
 
 
 def _smooth(current: float, sample: float) -> float:
@@ -100,6 +122,32 @@ def is_video_file(source: int | str) -> bool:
         and "://" not in source
         and Path(source).suffix.lower() in VIDEO_FILE_SUFFIXES
     )
+
+
+def fit_frame(frame: np.ndarray, size: tuple[int, int]) -> np.ndarray:
+    """Resize to fit inside ``size`` (width, height), keeping the aspect ratio.
+
+    Portrait and 4K sources are scaled, never squashed: a squashed person looks
+    wider and shorter, which misleads both the detector and the distance estimate.
+    """
+    height, width = frame.shape[:2]
+    if (width, height) == size:
+        return frame
+    ratio = min(size[0] / width, size[1] / height)
+    target = (max(1, round(width * ratio)), max(1, round(height * ratio)))
+    interpolation = cv2.INTER_AREA if ratio < 1 else cv2.INTER_LINEAR
+    return cv2.resize(frame, target, interpolation=interpolation)
+
+
+def observation_for(meaning: ClassMeaning) -> Observation | None:
+    """Evidence from one detection of the custom model's policy classes."""
+    if meaning.gender is None:
+        return None
+    male = CLASS_EVIDENCE if meaning.gender is Gender.MALE else -CLASS_EVIDENCE
+    if meaning.gender is Gender.FEMALE:
+        return Observation(male)
+    uniform = -CLASS_EVIDENCE if meaning.uniform_violation else CLASS_EVIDENCE
+    return Observation(male, uniform, views=3)
 
 
 def expand_upwards(detection: Detection, ratio: float) -> Detection:
@@ -131,6 +179,18 @@ def draw_label(
     )
 
 
+def draw_tag(frame: np.ndarray, text: str, a: tuple[int, int], b: tuple[int, int]) -> None:
+    """A filled red caption centred on the line between two people."""
+    (tw, th), baseline = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
+    cx, cy = (a[0] + b[0]) // 2, (a[1] + b[1]) // 2
+    x1 = min(max(0, cx - tw // 2 - 4), max(0, frame.shape[1] - tw - 8))
+    y1 = min(max(0, cy - th - baseline - 8), max(0, frame.shape[0] - th - baseline - 6))
+    cv2.rectangle(frame, (x1, y1), (x1 + tw + 8, y1 + th + baseline + 6), RED, -1)
+    cv2.putText(
+        frame, text, (x1 + 4, y1 + th + 3), cv2.FONT_HERSHEY_SIMPLEX, 0.5, WHITE, 1, cv2.LINE_AA
+    )
+
+
 def snapshot_filename(event_type: str, now: datetime | None = None) -> str:
     """Collision-free snapshot name (the prototype dropped the day: audit A-05)."""
     now = now or datetime.now(UTC)
@@ -143,18 +203,32 @@ class VideoPipeline:
         *,
         camera_id: str,
         source: int | str,
-        detector: PersonDetector,
-        session_factory: Callable[[], Session],
+        detector: Any,
+        session_factory: Callable[[], Session] | None,
         snapshot_dir: Path,
         snapshot_prefix: str = "violations",
         frame_size: tuple[int, int] = (640, 480),
         mirror: bool = True,
-        proximity_threshold_px: float = 150.0,
+        recognizer: AttributeRecognizer | None = None,
+        uniform_enabled: bool = True,
+        mixing_enabled: bool = True,
+        mixing_distance_m: float = 5.0,
+        mixing_min_seconds: float = 1.0,
+        camera_hfov_deg: float = 70.0,
+        person_height_m: float = 1.7,
+        track_threshold: float = 0.5,
+        recognitions_per_frame: int = 2,
         cooldown_seconds: float = 60.0,
         reconnect_seconds: float = 5.0,
         head_expansion: float = DEFAULT_HEAD_EXPANSION,
         jpeg_quality: int = DEFAULT_JPEG_QUALITY,
     ) -> None:
+        """Create a pipeline; nothing is opened until :meth:`start`.
+
+        ``detector`` is either the general person detector (people only; gender and
+        uniform come from ``recognizer``) or the custom policy-class model, whose
+        classes are evidence in themselves (it has a ``taxonomy``).
+        """
         self.camera_id = camera_id
         self.source = source
         self.detector = detector
@@ -164,14 +238,37 @@ class VideoPipeline:
         self.snapshot_prefix = snapshot_prefix.strip("/")
         self.frame_size = frame_size
         self.mirror = mirror
+        self.recognizer = recognizer
+        self.uniform_enabled = uniform_enabled
+        self.mixing_enabled = mixing_enabled
+        self.camera_hfov_deg = camera_hfov_deg
+        self.person_height_m = person_height_m
+        self.recognitions_per_frame = max(1, recognitions_per_frame)
         self.cooldown_seconds = cooldown_seconds
         self.reconnect_seconds = reconnect_seconds
-        self.head_expansion = head_expansion
+        self.taxonomy = getattr(detector, "taxonomy", None)
+        self.head_expansion = head_expansion if self.taxonomy is not None else 0.0
         self.jpeg_quality = jpeg_quality
         self.is_file = is_video_file(source)
+        if recognizer is not None:
+            self.uniform_description = recognizer.policy.description
+        else:
+            self.uniform_description = "white shirt with black or grey trousers"
 
-        self.tracker = CentroidTracker(max_disappeared=15, max_distance=150)
-        self.proximity = GenderProximityAnalyzer(proximity_threshold_pixels=proximity_threshold_px)
+        # The custom model reports only boxes above its own threshold, so any of them
+        # may start a track; the general detector also reports weak boxes for ByteTrack.
+        custom = self.taxonomy is not None
+        self.tracker = ByteTracker(
+            track_threshold=track_threshold,
+            new_track_threshold=track_threshold if custom else track_threshold + 0.1,
+        )
+        self.evidence = EvidenceBook(
+            uniform_threshold=recognizer.policy.threshold if recognizer is not None else 0.02
+        )
+        self.mixing = GenderMixingAnalyzer(
+            distance_m=mixing_distance_m, min_seconds=mixing_min_seconds
+        )
+        self.worker = RecognitionWorker(recognizer) if recognizer is not None else None
 
         self._cooldowns: dict[str, float] = {}
         self._stop = threading.Event()
@@ -189,7 +286,9 @@ class VideoPipeline:
         self._jpeg: bytes | None = None
         self._frame_seq = 0
         self._status = PipelineStatus(
-            model_loaded=detector.loaded, engine=getattr(detector, "engine_label", "")
+            model_loaded=detector.loaded,
+            engine=getattr(detector, "engine_label", ""),
+            recognizer=recognizer.label if recognizer is not None else "",
         )
 
     # ------------------------------------------------------------------ lifecycle
@@ -207,6 +306,8 @@ class VideoPipeline:
         ]
         for thread in self._threads:
             thread.start()
+        if self.worker is not None:
+            self.worker.start()
         logger.info(
             "Video pipeline started (camera=%s, source=%s, engine=%s)",
             self.camera_id,
@@ -222,6 +323,8 @@ class VideoPipeline:
         for thread in self._threads:
             thread.join(timeout=timeout)
         self._threads = []
+        if self.worker is not None:
+            self.worker.stop(timeout)
         self._release_capture()
         if self._recorder is not None:
             self._recorder.shutdown(wait=True)  # finish writing events already raised
@@ -238,12 +341,26 @@ class VideoPipeline:
     def status(self) -> PipelineStatus:
         return self._status
 
+    @property
+    def recognition_mode(self) -> str:
+        """``recogniser``, ``detector`` (the custom model's classes) or ``off``."""
+        if self.taxonomy is not None:
+            return "detector"
+        return "recogniser" if self.recognizer is not None else "off"
+
+    @property
+    def detector_name(self) -> str:
+        if self.taxonomy is not None:
+            return f"{len(self.taxonomy.policy_class_ids)} policy classes"
+        return getattr(self.detector, "title", "Person detector")
+
     def model_summary(self) -> str:
         """One-line model description for health checks.
 
-        For example ``3 policy classes · openvino · GPU (Intel Iris Xe Graphics) · 14 ms/frame``.
+        For example ``YOLOX-tiny · openvino · GPU (Intel Iris Xe Graphics) · 14 ms/frame``,
+        or ``3 policy classes · ...`` for the custom model.
         """
-        parts = [f"{len(self.detector.taxonomy.policy_class_ids)} policy classes"]
+        parts = [self.detector_name]
         if self._status.engine:
             parts.append(self._status.engine)
         if self._status.inference_ms:
@@ -355,7 +472,10 @@ class VideoPipeline:
                 self._latest_cond.notify_all()
 
             if self.is_file:  # play files in real time, as a camera would deliver them
-                next_due = max(next_due + self._file_frame_interval(), now - 1.0)
+                # After a stall, catch up by at most one frame rather than reading a
+                # burst of frames (a file has no backlog to catch up on).
+                interval = self._file_frame_interval()
+                next_due = max(next_due + interval, now - interval)
                 self._stop.wait(max(0.0, next_due - time.monotonic()))
 
         self._release_capture()
@@ -420,26 +540,86 @@ class VideoPipeline:
             self._frame_cond.notify_all()
 
     # ------------------------------------------------------------------ analysis
-    def _cooldown_ok(self, key: str) -> bool:
-        now = time.monotonic()
+    def _cooldown_ok(self, key: str, now: float) -> bool:
         last = self._cooldowns.get(key)
         if last is not None and now - last < self.cooldown_seconds:
             return False
         self._cooldowns[key] = now
         return True
 
-    def process_frame(self, frame: np.ndarray) -> tuple[np.ndarray, list[PolicyEvent]]:
-        """Analyse one frame. Returns the annotated frame and the events to record."""
-        if self.mirror:
-            frame = cv2.flip(frame, 1)
-        frame = cv2.resize(frame, self.frame_size)
+    def _recognise(
+        self, original: np.ndarray, people: list[dict[str, Any]], scale: float, now: float
+    ) -> None:
+        """Feed finished looks into the evidence and ask for the next few."""
+        assert self.recognizer is not None
+        asynchronous = self.worker is not None and self.worker.running
+        if asynchronous:
+            assert self.worker is not None
+            for track_id, observation, at in self.worker.drain():
+                self.evidence.add(track_id, observation, at)
+
+        wanted: list[tuple[float, int, dict[str, Any]]] = []
+        for person in people:
+            if asynchronous and self.worker.pending(person["track_id"]):  # type: ignore[union-attr]
+                continue
+            priority = self.evidence.priority(person["track_id"], now)
+            if priority is not None:
+                x1, y1, x2, y2 = person["box"]
+                wanted.append((priority, (x2 - x1) * (y2 - y1), person))
+        wanted.sort(key=lambda item: (item[0], item[1]), reverse=True)
+
+        budget = self.recognitions_per_frame
+        for _, _, person in wanted:
+            if budget == 0:
+                break
+            track_id = person["track_id"]
+            box = [v * scale for v in person["box"]]
+            parts = self.uniform_enabled and self.evidence.leans_male(track_id)
+            crops = person_crops(original, box, with_parts=parts)
+            if crops is None:
+                continue
+            budget -= 1
+            if asynchronous:
+                if not self.worker.submit(RecognitionJob(track_id, crops, now)):  # type: ignore[union-attr]
+                    break
+            else:
+                self.evidence.add(track_id, self.recognizer.observe(crops), now)
+        self._status.recognition_ms = self.recognizer.crop_ms
+
+    def _describe(self, track_id: int) -> tuple[str, tuple[int, int, int], bool | None]:
+        """Overlay caption, colour and uniform verdict for one person."""
+        gender = self.evidence.gender(track_id)
+        if gender is None:
+            return "Checking", GREY, None
+        if gender is Gender.FEMALE:
+            return "Woman", VIOLET, None
+        uniform = self.evidence.uniform_ok(track_id) if self.uniform_enabled else None
+        if uniform is True:
+            return "Man · uniform", GREEN, True
+        if uniform is False:
+            return "Man · no uniform", RED, False
+        return "Man", BLUE, None
+
+    def process_frame(
+        self, frame: np.ndarray, now: float | None = None
+    ) -> tuple[np.ndarray, list[PolicyEvent]]:
+        """Analyse one frame. Returns the annotated frame and the events to record.
+
+        ``now`` is the frame time in seconds (monotonic clock by default; the video
+        time when evaluating recordings), used for durations and cooldowns.
+        """
+        now = time.monotonic() if now is None else now
+        original = cv2.flip(frame, 1) if self.mirror else frame
+        frame = fit_frame(original, self.frame_size)
         h, w = frame.shape[:2]
+        scale = original.shape[1] / w
 
         events: list[PolicyEvent] = []
         people: list[dict[str, Any]] = []
-        taxonomy = self.detector.taxonomy
 
-        detections = [expand_upwards(d, self.head_expansion) for d in self.detector.detect(frame)]
+        detections = self.detector.detect(frame)
+        if self.head_expansion:
+            detections = [expand_upwards(d, self.head_expansion) for d in detections]
         timings = getattr(self.detector, "timings", None)
         if timings is not None:
             self._status.inference_ms = timings.total_ms
@@ -449,55 +629,58 @@ class VideoPipeline:
             x1, y1, x2, y2 = max(0, x1), max(0, y1), min(w, x2), min(h, y2)
             if x2 <= x1 or y2 <= y1:
                 continue
-
-            meaning = taxonomy.meaning(obj["class_id"])
-            if meaning.role is None:  # never produced by the detector; defensive
-                continue
-            obj.update(gender=meaning.gender)
+            obj["box"] = (x1, y1, x2, y2)
+            if self.taxonomy is not None:
+                observation = observation_for(self.taxonomy.meaning(obj["class_id"]))
+                if observation is None:  # never produced by the detector; defensive
+                    continue
+                self.evidence.add(obj["track_id"], observation, now)
             people.append(obj)
+        self.evidence.forget(self.tracker.active_ids())
 
-            if meaning.uniform_violation and self._cooldown_ok(f"uniform_{obj['track_id']}"):
+        if self.recognizer is not None and people:
+            self._recognise(original, people, scale, now)
+
+        for person in people:
+            track_id = person["track_id"]
+            caption, color, uniform = self._describe(track_id)
+            person["gender"] = self.evidence.gender(track_id)
+            if uniform is False and self._cooldown_ok(f"uniform_{track_id}", now):
                 events.append(
                     PolicyEvent(
                         ViolationType.UNIFORM,
-                        f"Track {obj['track_id']}: male student not in uniform",
+                        f"Man (track {track_id}) not in uniform ({self.uniform_description})",
                         frame,
-                        confidence=float(obj["conf"]),
+                        confidence=float(person["conf"]),
                     )
                 )
+            draw_label(frame, f"#{track_id} {caption}", person["box"], color)
 
-            color = RED if meaning.uniform_violation else GREEN
-            label = f"#{obj['track_id']} {meaning.overlay_label} {obj['conf']:.0%}"
-            draw_label(frame, label, (x1, y1, x2, y2), color)
-
-        by_id = {p["track_id"]: p for p in people}
-        for flag in self.proximity.analyze(people):
-            id1, id2 = flag["track_ids"]
-            p1, p2 = by_id[id1], by_id[id2]
-            c1 = ((p1["box"][0] + p1["box"][2]) // 2, (p1["box"][1] + p1["box"][3]) // 2)
-            c2 = ((p2["box"][0] + p2["box"][2]) // 2, (p2["box"][1] + p2["box"][3]) // 2)
-            cv2.line(frame, c1, c2, RED, 2)
-            cv2.putText(
-                frame,
-                "PROXIMITY WARNING",
-                (min(c1[0], c2[0]), max(15, min(c1[1], c2[1]) - 10)),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.6,
-                RED,
-                2,
-            )
-            key = "proximity_{}_{}".format(*sorted((id1, id2)))
-            if self._cooldown_ok(key):
-                male, female = (p1, p2) if p1["gender"] is Gender.MALE else (p2, p1)
+        if self.mixing_enabled:
+            camera = CameraModel(w, h, self.camera_hfov_deg, self.person_height_m)
+            close, new = self.mixing.update(people, camera, now)
+            by_id = {p["track_id"]: p for p in people}
+            for pair in close:
+                p1, p2 = (by_id[i] for i in pair["track_ids"])
+                c1 = ((p1["box"][0] + p1["box"][2]) // 2, (p1["box"][1] + p1["box"][3]) // 2)
+                c2 = ((p2["box"][0] + p2["box"][2]) // 2, (p2["box"][1] + p2["box"][3]) // 2)
+                cv2.line(frame, c1, c2, RED, 2)
+                draw_tag(frame, f"Mixing {pair['distance']:.1f} m", c1, c2)
+            for pair in new:
+                key = "proximity_{}_{}".format(*pair["track_ids"])
+                if not self._cooldown_ok(key, now):
+                    continue
+                p1, p2 = (by_id[i] for i in pair["track_ids"])
                 events.append(
                     PolicyEvent(
                         ViolationType.PROXIMITY,
-                        f"Male (track {male['track_id']}) and female "
-                        f"(track {female['track_id']}) close together",
+                        f"Man (track {pair['man']}) and woman (track {pair['woman']}) "
+                        f"within {pair['distance']:.1f} m for {pair['seconds']:.0f} s",
                         frame,
                         confidence=float(min(p1["conf"], p2["conf"])),
                     )
                 )
+        self._status.people = len(people)
 
         # Snapshots are taken after all overlays are drawn.
         for event in events:

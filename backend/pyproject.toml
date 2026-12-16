@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "unishield-backend"
-version = "0.10.0"
+version = "0.11.0"
 description = "UniShield 360 API: campus compliance monitoring, attendance and exam eligibility"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -45,6 +45,8 @@ include = ["app*"]
 
 [tool.setuptools.package-data]
 "app.db.migrations" = ["script.py.mako"]
+# Text embeddings of the built-in prompts (see app/cv/recognition.py).
+"app.cv" = ["data/*.npz"]
 
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]

@@ -6,6 +6,6 @@
 !backend/pyproject.toml
 !backend/README.md
 !backend/requirements.lock
-!scripts/download_weights.py
+!scripts/download_models.py
 **/__pycache__
 **/*.pyc

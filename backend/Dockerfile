@@ -4,7 +4,8 @@
 #
 #   docker build -f backend/Dockerfile -t unishield-backend .
 #
-# The image contains the API, its pinned dependencies and the verified detector
+# The image contains the API, its pinned dependencies and the verified models: the
+# general person detector and recogniser (CPU builds) and the custom policy-class
 # model. Data (SQLite database if used, evidence images) lives in /data.
 
 ARG PYTHON_VERSION=3.13
@@ -31,9 +32,10 @@ RUN pip install --no-deps . && python -m compileall -q /opt/venv/lib
 # ---------------------------------------------------------------- model weights
 FROM base AS weights
 WORKDIR /w
-COPY scripts/download_weights.py scripts/
-# Downloads from the project's GitHub release and verifies the SHA-256 checksum.
-RUN python scripts/download_weights.py
+COPY scripts/download_models.py scripts/
+# Downloads from pinned locations and verifies every SHA-256 checksum. The image is
+# for CPUs, so the FP16 (GPU) encoder is left out.
+RUN python scripts/download_models.py general custom --dest /w/models
 
 # ---------------------------------------------------------------- runtime
 FROM base AS runtime
@@ -50,9 +52,11 @@ RUN groupadd --system --gid 10001 unishield \
  && chown -R unishield:unishield /data
 
 COPY --from=builder /opt/venv /opt/venv
+COPY --from=weights /w/models /opt/unishield/models
 COPY --from=weights /w/ml/weights/unishield-yolov8n.onnx /opt/unishield/models/unishield-yolov8n.onnx
 
 ENV PATH=/opt/venv/bin:$PATH \
+    UNISHIELD_MODELS_DIR=/opt/unishield/models \
     UNISHIELD_MODEL_PATH=/opt/unishield/models/unishield-yolov8n.onnx \
     UNISHIELD_MEDIA_DIR=/data/media \
     UNISHIELD_DATABASE_URL=sqlite:////data/unishield.db \

@@ -14,7 +14,8 @@ backend/
 │   ├── models/              SQLAlchemy ORM models and enums
 │   ├── schemas/             Pydantic request/response models
 │   ├── services/            Business logic (timetable generation, eligibility)
-│   ├── cv/                  Model metadata, class taxonomy, detector, tracker, proximity rule, video pipeline
+│   ├── cv/                  Person detector (YOLOX), recognition (SigLIP), ByteTrack, evidence, gender-mixing rule,
+│   │                        custom-model support, inference engines, video pipeline, scenario runner
 │   └── api/
 │       ├── router.py        Aggregates all routers
 │       └── routes/          health, users, violations, attendance, stream
@@ -29,8 +30,8 @@ backend/
 Requires **Python 3.12+**.
 
 ```bash
-# from the repository root, once — downloads and verifies the model weights
-python scripts/download_weights.py
+# from the repository root, once — downloads and verifies the models (about 250 MB)
+python scripts/download_models.py
 
 cd backend
 python -m venv .venv
@@ -98,18 +99,34 @@ Settings are read from environment variables prefixed `UNISHIELD_`, or from `bac
 | `UNISHIELD_DATABASE_AUTO_MIGRATE` | `true` | Apply pending migrations on startup |
 | `UNISHIELD_DATABASE_BACKUP_ON_MIGRATE` | `true` | Copy a SQLite file before migrating its data |
 | `UNISHIELD_MEDIA_DIR` | `backend/static` | Evidence snapshots, served to admin and security at `/api/v1/media/…` |
-| `UNISHIELD_MODEL_PATH` | `ml/weights/unishield-yolov8n.onnx` | Detector model |
 | `UNISHIELD_CAMERA_ENABLED` | `true` | Start the video pipeline on startup |
 | `UNISHIELD_CAMERA_SOURCE` | `0` | Webcam index, stream URL or video file (played at its own frame rate, looped) |
+| `UNISHIELD_FRAME_WIDTH` / `_HEIGHT` | `640` / `480` | Processing size; frames are scaled to fit inside it, keeping their shape |
+| `UNISHIELD_CAMERA_HFOV_DEG` | `70` | Horizontal field of view of the lens, used to estimate distances in metres |
+| `UNISHIELD_DETECTOR` | `general` | `general`: pretrained person detector plus per-person recognition, works on any footage. `custom`: a model trained on the policy classes |
+| `UNISHIELD_MODELS_DIR` | `<repository>/models` | Where `scripts/download_models.py` puts the models |
+| `UNISHIELD_PERSON_MODEL` | `yolox-tiny` | `yolox-nano` (fastest), `yolox-tiny` or `yolox-s` (best for distant people) |
+| `UNISHIELD_PERSON_CONFIDENCE` | `0.5` | Minimum person score for a new track |
+| `UNISHIELD_MODEL_PATH` | `ml/weights/unishield-yolov8n.onnx` | Custom detector model (`UNISHIELD_DETECTOR=custom`) |
 | `UNISHIELD_INFERENCE_ENGINE` | `auto` | `auto`, `onnxruntime`, `openvino` or `opencv`; `auto` picks the fastest that works here |
 | `UNISHIELD_INFERENCE_DEVICE` | `auto` | `auto`, `cpu`, `gpu`, `npu`, `cuda`, `directml` or `coreml`; an unavailable choice falls back with a warning |
 | `UNISHIELD_INFERENCE_THREADS` | `0` | CPU threads for inference (`0`: the engine decides) |
 | `UNISHIELD_INFERENCE_PRECISION` | `auto` | OpenVINO GPU precision: `auto`/`f32` exact, `f16` faster |
 | `UNISHIELD_STREAM_JPEG_QUALITY` | `80` | JPEG quality of the live stream |
-| `UNISHIELD_DETECTION_CONFIDENCE` | `0.4` | Minimum detection score; events record the detection's real confidence |
-| `UNISHIELD_DETECTION_NMS_IOU` | `0.4` | Overlap above which two boxes count as the same person |
-| `UNISHIELD_DETECTION_HEAD_EXPANSION` | `0.45` | Extend boxes upwards by this share of their height, so the overlay frames the head (`0` keeps the model's box) |
-| `UNISHIELD_PROXIMITY_THRESHOLD_PX` | `150` | Proximity rule distance, in pixels |
+| `UNISHIELD_RECOGNITION_ENABLED` | `true` | Recognise gender and uniform per person (general detector) |
+| `UNISHIELD_RECOGNITION_DEVICE` | `auto` | `auto` uses an Intel GPU or NPU through OpenVINO when available, otherwise the CPU |
+| `UNISHIELD_RECOGNITIONS_PER_FRAME` | `2` | People looked at per frame, on a background thread |
+| `UNISHIELD_UNIFORM_ENABLED` | `true` | Uniform policy (men only) |
+| `UNISHIELD_UNIFORM_TOP` | `white shirt` | The uniform's top, in words |
+| `UNISHIELD_UNIFORM_BOTTOMS` | `black trousers,grey trousers,dark grey trousers` | Accepted trousers, comma-separated. Other descriptions than the built-in ones need the `text` model bundle |
+| `UNISHIELD_UNIFORM_THRESHOLD` | `0.02` | Higher is stricter |
+| `UNISHIELD_MIXING_ENABLED` | `true` | Gender-mixing policy |
+| `UNISHIELD_MIXING_DISTANCE_M` | `5` | A man and a woman closer than this, in metres… |
+| `UNISHIELD_MIXING_MIN_SECONDS` | `1` | …for at least this long raise an event |
+| `UNISHIELD_PERSON_HEIGHT_M` | `1.7` | Average body height, the scale of the distance estimate |
+| `UNISHIELD_DETECTION_CONFIDENCE` | `0.4` | Custom model: minimum detection score |
+| `UNISHIELD_DETECTION_NMS_IOU` | `0.4` | Custom model: overlap above which two boxes count as the same person |
+| `UNISHIELD_DETECTION_HEAD_EXPANSION` | `0.45` | Custom model: extend boxes upwards by this share of their height |
 | `UNISHIELD_VIOLATION_COOLDOWN_SECONDS` | `60` | Minimum gap between repeated events for the same track |
 
 ## API overview

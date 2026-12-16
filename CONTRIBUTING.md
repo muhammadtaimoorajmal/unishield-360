@@ -14,10 +14,10 @@ The rebuild follows the [30-module roadmap](docs/roadmap.md). Each module is pla
 
 ## Development setup
 
-See the [Quick Start](README.md#-quick-start) in the README. In short:
+See [Get started](README.md#get-started) in the README. In short:
 
 ```bash
-python scripts/download_weights.py
+python scripts/download_models.py
 cd backend && python -m venv .venv && .venv/Scripts/pip install -e ".[dev]"   # macOS/Linux: .venv/bin/pip
 cd ../frontend && npm install
 ```

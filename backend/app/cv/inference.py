@@ -1,7 +1,7 @@
-"""Inference engines: the runtimes that execute the ONNX detection model.
+"""Inference engines: the runtimes that execute the ONNX models.
 
-The detector prepares an input blob and decodes the raw output; an engine only runs
-the network. Three engines are supported:
+The caller (a detector or the recogniser) prepares an input blob and decodes the raw
+output; an engine only runs the network. Three engines are supported:
 
 ``onnxruntime`` (default)
     ONNX Runtime with full graph optimisation. Uses CUDA, DirectML or CoreML when
@@ -53,7 +53,11 @@ class EngineError(RuntimeError):
 
 
 class InferenceEngine(ABC):
-    """Runs a model on an ``(1, 3, H, W)`` float32 blob and returns its first output."""
+    """Runs a model on an ``(N, 3, H, W)`` float32 blob and returns one output.
+
+    The output is the model's first, unless the engine was created with ``output``
+    naming another (SigLIP's image embedding, for example, is its second output).
+    """
 
     #: Engine name, one of :data:`ENGINE_NAMES` (never ``auto``).
     name: str = ""
@@ -64,7 +68,7 @@ class InferenceEngine(ABC):
 
     @abstractmethod
     def run(self, blob: np.ndarray) -> np.ndarray:
-        """Execute the network. ``blob`` is float32 NCHW scaled to [0, 1]."""
+        """Execute the network on a float32 NCHW blob prepared for this model."""
 
     @property
     def label(self) -> str:
@@ -79,7 +83,8 @@ class InferenceEngine(ABC):
 class OpenCvEngine(InferenceEngine):
     name = "opencv"
 
-    def __init__(self, model_path: Path, threads: int = 0) -> None:
+    def __init__(self, model_path: Path, threads: int = 0, output: str | None = None) -> None:
+        self._output = output
         try:
             self._net = cv2.dnn.readNetFromONNX(str(model_path))
         except cv2.error as exc:
@@ -92,7 +97,7 @@ class OpenCvEngine(InferenceEngine):
 
     def run(self, blob: np.ndarray) -> np.ndarray:
         self._net.setInput(blob)
-        return self._net.forward()
+        return self._net.forward(self._output) if self._output else self._net.forward()
 
 
 # --------------------------------------------------------------------------- ONNX Runtime
@@ -103,7 +108,13 @@ def ort_available() -> bool:
 class OnnxRuntimeEngine(InferenceEngine):
     name = "onnxruntime"
 
-    def __init__(self, model_path: Path, device: str = "auto", threads: int = 0) -> None:
+    def __init__(
+        self,
+        model_path: Path,
+        device: str = "auto",
+        threads: int = 0,
+        output: str | None = None,
+    ) -> None:
         try:
             import onnxruntime as ort
         except ImportError as exc:  # pragma: no cover - a core dependency
@@ -138,6 +149,10 @@ class OnnxRuntimeEngine(InferenceEngine):
         model_input = self._session.get_inputs()[0]
         self._input_name = model_input.name
         self._input_dtype = np.float16 if model_input.type == "tensor(float16)" else np.float32
+        names = [item.name for item in self._session.get_outputs()]
+        if output is not None and output not in names:
+            raise EngineError(f"the model has no output {output!r} (outputs: {names})")
+        self._outputs = [output or names[0]]
         device_name = next(key for key, value in ORT_PROVIDERS.items() if value == provider)
         self.accelerated = device_name in ORT_ACCELERATORS
         self.device = {"cuda": "CUDA", "directml": "DirectML", "coreml": "CoreML"}.get(
@@ -169,7 +184,7 @@ class OnnxRuntimeEngine(InferenceEngine):
     def run(self, blob: np.ndarray) -> np.ndarray:
         if blob.dtype != self._input_dtype:
             blob = blob.astype(self._input_dtype)
-        output = self._session.run(None, {self._input_name: blob})[0]
+        output = self._session.run(self._outputs, {self._input_name: blob})[0]
         return output if output.dtype == np.float32 else output.astype(np.float32)
 
 
@@ -200,6 +215,7 @@ class OpenVinoEngine(InferenceEngine):
         device: str = "auto",
         threads: int = 0,
         precision: str = "auto",
+        output: str | None = None,
     ) -> None:
         try:
             import openvino as ov
@@ -226,7 +242,10 @@ class OpenVinoEngine(InferenceEngine):
             raise EngineError(f"OpenVINO could not compile the model for {target}: {exc}") from exc
 
         self._request = compiled.create_infer_request()
-        self._output = compiled.outputs[0]
+        try:
+            self._output = compiled.output(output) if output else compiled.outputs[0]
+        except Exception as exc:
+            raise EngineError(f"the model has no output {output!r}") from exc
         self.accelerated = target != "CPU"
         try:
             full_name = str(core.get_property(target, "FULL_DEVICE_NAME"))
@@ -257,15 +276,24 @@ class OpenVinoEngine(InferenceEngine):
 
 
 # --------------------------------------------------------------------------- factory
-def _build(name: str, model_path: Path, device: str, threads: int, precision: str):
+def _build(
+    name: str,
+    model_path: Path,
+    device: str,
+    threads: int,
+    precision: str,
+    output: str | None = None,
+) -> InferenceEngine:
     if name == "onnxruntime":
-        return OnnxRuntimeEngine(model_path, device=device, threads=threads)
+        return OnnxRuntimeEngine(model_path, device=device, threads=threads, output=output)
     if name == "openvino":
-        return OpenVinoEngine(model_path, device=device, threads=threads, precision=precision)
+        return OpenVinoEngine(
+            model_path, device=device, threads=threads, precision=precision, output=output
+        )
     if name == "opencv":
         if device not in ("auto", "cpu"):
             raise EngineError("the OpenCV engine runs on the CPU only")
-        return OpenCvEngine(model_path, threads=threads)
+        return OpenCvEngine(model_path, threads=threads, output=output)
     raise EngineError(f"unknown inference engine {name!r}")
 
 
@@ -289,9 +317,11 @@ def create_engine(
     device: str = "auto",
     threads: int = 0,
     precision: str = "auto",
+    output: str | None = None,
 ) -> InferenceEngine:
     """Create the configured engine, or the fastest one that works (``engine="auto"``).
 
+    ``output`` names the model output to return (the first one by default).
     Raises :class:`EngineError` only when no engine at all can load the model.
     """
     model_path = Path(model_path)
@@ -318,7 +348,7 @@ def create_engine(
     errors: list[str] = []
     for name, dev in candidates:
         try:
-            built = _build(name, model_path, dev, threads, precision)
+            built = _build(name, model_path, dev, threads, precision, output)
         except EngineError as exc:
             errors.append(f"{name}: {exc}")
             continue

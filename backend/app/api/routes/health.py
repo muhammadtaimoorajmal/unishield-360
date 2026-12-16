@@ -81,10 +81,16 @@ def readiness(request: Request, response: Response) -> ReadinessResponse:
             else ComponentHealth(status="down", detail=pipeline_status.last_error)
         )
     else:
+        from app.cv.factory import missing_model_files
+
+        missing = missing_model_files(settings)
         components["model"] = (
             ComponentHealth(status="ok", detail="present (not loaded: camera disabled)")
-            if settings.model_path.exists()
-            else ComponentHealth(status="down", detail="model file missing")
+            if not missing
+            else ComponentHealth(
+                status="down",
+                detail="model file missing: " + ", ".join(path.name for path in missing),
+            )
         )
         components["camera"] = ComponentHealth(status="disabled")
 

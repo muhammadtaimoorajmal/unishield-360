@@ -32,10 +32,10 @@ The highest-priority product capability: an administrator or security officer wa
 | --- | --- | --- | --- |
 | 9 | Class taxonomy & evaluation | One class registry shared by training and inference, the meaning of every class, held-out test set, per-class metrics, leakage check, reproducible training and export scripts | ✅ `v0.9.0` |
 | 10 | Inference engine | ONNX Runtime with hardware acceleration where available, frame skipping under load, frames-per-second targets checked by the benchmark (vectorised decoding and training-identical letterboxing shipped early, in v0.9.0) | ✅ `v0.10.0` |
-| 11 | Multi-object tracking | ByteTrack, temporal label smoothing so one bad frame never flips a person's class, track lifecycle | ⏳ |
+| 11 | Perception engine | Pretrained YOLOX person detection, ByteTrack tracking, SigLIP gender and uniform recognition on a background thread with multi-look evidence (one bad frame never flips a decision), gender mixing in metres with a minimum duration, aspect-preserving frames, scenario runner on real footage, checksum-verified model downloads | ✅ `v0.11.0` |
 | 12 | Camera management | Camera registry (webcam / RTSP / video file), one background worker per camera, automatic reconnection, per-camera health and frame rate | ⏳ |
-| 13 | Gender-mixing engine | Pixel-to-metre calibration per camera, 5 m default distance, minimum duration, walking-together detection from shared movement, zones, evidence that shows both people | ⏳ |
-| 14 | Uniform engine (men only) | White shirt with grey or black trousers is compliant; anything else flagged after multi-frame confirmation; women are never evaluated | ⏳ |
+| 13 | Gender-mixing engine | Per-camera calibration (field of view, mounting height, reference distance), zones where the rule applies, walking-together detection from shared movement, evidence that crops and labels both people, translatable event details (the 5 m distance and minimum duration shipped early, in v0.11.0) | ⏳ |
+| 14 | Uniform engine (men only) | Uniform description, strictness and policy switches edited in the web app by administrators, with a live preview on the camera; per-camera exceptions (multi-look confirmation and the word-based uniform shipped early, in v0.11.0) | ⏳ |
 | 15 | Evidence pipeline | Unique snapshots and short clips, deduplication of repeated events, configurable retention | ⏳ |
 | 16 | Real-time alerts | Authenticated WebSocket push, on-screen and audible alerts, per-role notification rules | ⏳ |
 | 17 | Control room | Live multi-camera grid with overlays, alert feed, full-screen camera view, review queue with reasons and history | ⏳ |
@@ -73,9 +73,10 @@ Each module ships backend, frontend and tests together.
 ### Changes to this plan
 
 - **After Module 6 (v0.7.0):** the vision control room moved ahead of the academic core because gender-mixing and uniform monitoring are the product's main purpose. Internationalisation (English and Urdu) became Module 8, and the platform-owner role was added as Module 7. People management merged into Module 22. The web application targets desktop browsers; phone layouts are kept usable but are not a goal before v1.0.0.
+- **Module 11 (v0.11.0):** testing on real footage showed that the custom detector's policy classes never fired (0 of 31 scenario checks). Module 11 grew from tracking alone into a complete perception engine built on pretrained, openly licensed models, which needs no institution data to work (31 of 31 checks). The metric distance and minimum duration planned for Module 13, and the multi-look confirmation planned for Module 14, shipped with it; those modules now focus on per-camera calibration, zones and administration from the web app.
 
 ## Release conventions
 
 - **Code releases:** `v0.N.0` after module *N*; `v1.0.0` after module 30. Notes are recorded in [`CHANGELOG.md`](../CHANGELOG.md).
-- **Model releases:** `models-r<run>` (for example `models-r17`). These are weight-only releases consumed by `scripts/download_weights.py`.
+- **Model releases:** `models-r<run>` (for example `models-r17`). These are weight-only releases consumed by `scripts/download_models.py`. Third-party models (YOLOX, SigLIP) are downloaded from their publishers at pinned versions with checksums.
 - **Branching:** all work lands on `main`. Commits follow [Conventional Commits](https://www.conventionalcommits.org/).

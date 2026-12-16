@@ -92,14 +92,14 @@ Further pipeline findings:
 | A-04 | Critical | No authentication / authorisation | ✅ Module 4 |
 | A-05 | High | Snapshot filename collisions | ✅ Module 2 |
 | A-06 | High | `POST /users` always fails | ✅ Module 2 |
-| A-07 | High | Unverified training metrics / possible leakage | 🟡 Module 9: evaluation, clip-level splitting and leakage checks shipped (`ml/`); the reported mAP50 0.9949 shown to be the metric's ceiling. Held-out campus results pending a labelled test set |
+| A-07 | High | Unverified training metrics / possible leakage | ✅ Module 11: confirmed on real footage. The custom model scored 0 of 31 scenario checks (A-26); the default detector was replaced by pretrained models that score 31 of 31. The evaluation tools from Module 9 remain for custom models |
 | A-08 | High | Dataset and training configuration missing from repository | 🟡 Module 9: reproducible training recipe and `train` / `export` commands. The original run-17 dataset stays off-repository (personal data) |
 | A-09 | High | Camera opened at import time, no reconnection, MJPEG busy loop | ✅ Module 2 (multi-camera management in Module 12) |
 | A-10 | High | Reviewed violations reappear; filter does nothing | ✅ Module 6: the API filters by status and policy, and the review queue shows pending, confirmed and dismissed events separately |
 | A-11 | Medium | Working-directory-dependent paths, no configuration | ✅ Module 2 |
 | A-12 | Medium | No migrations; enums and uniqueness not enforced | ✅ Module 3 |
 | A-13 | Medium | Hard-coded confidence values | ✅ Module 9: events store the detection's confidence (the weaker of the two people for gender mixing) |
-| A-14 | Medium | Pixel-only proximity rule | Module 13 |
+| A-14 | Medium | Pixel-only proximity rule | 🟡 Module 11: distance estimated in metres from the lens's field of view and each person's height, with a minimum duration. Per-camera floor calibration in Module 13 |
 | A-15 | Medium | Tailwind classes without Tailwind; static dashboard | ✅ Module 6: Tailwind CSS 4 design system; the dashboard shows live events, today's counts and system health (analytics in Module 26) |
 | A-16 | Medium | Server-side session lock missing | Module 23 |
 | A-17 | Low | Naive UTC timestamps shown as local time | 🟡 Module 3: API returns explicit UTC (`…Z`); frontend display in Module 6 |
@@ -111,3 +111,6 @@ Further pipeline findings:
 | A-23 | High | Inference pre-processing differed from training: frames were padded at the top-left with black, while Ultralytics trains on centred letterboxes padded with grey (114) | ✅ Module 9: identical letterbox, verified by unit tests |
 | A-24 | High | Live video could fall behind the camera: capture, detection, encoding and evidence writing ran one after another on one thread, so a slow step (or an IP camera's buffer) delayed the picture and nothing measured it | ✅ Module 10: newest-frame capture thread, stale frames skipped and counted, evidence written in the background, frame rate and delay measured and shown |
 | A-25 | Low | The monitoring page's overlay legend showed colours and a grey "policy not applied" class that the video no longer draws | ✅ Module 10: legend matches the overlay colours, including the gender-mixing line |
+| A-26 | Critical | On 19 real-world clips the custom detector's three policy classes never fired (highest score 0.00); it emitted only the four leftover garment classes and missed people entirely in several clips, so no gender-mixing or uniform event could ever be raised outside its training footage | ✅ Module 11: pretrained person detector (YOLOX) and zero-shot gender and uniform recognition (SigLIP); 31 of 31 scenario checks. The custom model remains available as `UNISHIELD_DETECTOR=custom` |
+| A-27 | High | Frames were resized to the processing size without keeping their shape, so portrait and 4K video was squashed before detection | ✅ Module 11: frames are scaled to fit, keeping their aspect ratio |
+| A-28 | Medium | A video file used as the camera could play a burst of frames after a slow step, because the playback clock caught up by up to a second at once | ✅ Module 11: playback catches up by at most one frame |

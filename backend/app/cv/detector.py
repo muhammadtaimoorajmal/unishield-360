@@ -117,7 +117,7 @@ class PersonDetector:
 
         if not self.model_path.exists():
             logger.warning(
-                "Model not found at %s. Run `python scripts/download_weights.py` from the "
+                "Model not found at %s. Run `python scripts/download_models.py custom` from the "
                 "repository root. Detection is disabled until the model is available.",
                 self.model_path,
             )

@@ -53,6 +53,8 @@ backend/media/
 backend/data/
 
 # --- ML artifacts (weights are published as GitHub Release assets) ---
+# Downloaded by scripts/download_models.py and verified by checksum.
+/models/
 ml/weights/*
 !ml/weights/SHA256SUMS
 ml/datasets/
@@ -65,6 +67,8 @@ dataset_images/
 *.caffemodel
 
 # --- Media captured during development -----------------------
+# Videos of real people used for scenario testing never leave the machine.
+/Testing Videos/
 *.mp4
 *.avi
 *.mov

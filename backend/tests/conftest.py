@@ -34,6 +34,9 @@ from app.main import create_app
 from app.models import Gender, Role, User
 
 MODEL_PATH = REPO_ROOT / "ml" / "weights" / "unishield-yolov8n.onnx"
+#: Downloaded general models (python scripts/download_models.py); tests that need
+#: them are skipped when they are absent.
+MODELS_DIR = REPO_ROOT / "models"
 TEST_DATABASE_URL = os.environ.get("UNISHIELD_TEST_DATABASE_URL")
 
 
@@ -93,6 +96,9 @@ def settings(tmp_path: Path, database_url: str) -> Settings:
         database_url=database_url,
         media_dir=tmp_path / "media",
         camera_enabled=False,
+        # The custom model's file is what CI downloads for the API tests; the general
+        # detector has its own tests (tests/test_perception.py).
+        detector="custom",
         model_path=MODEL_PATH,
         log_level="WARNING",
     )
@@ -174,5 +180,5 @@ def client(client_as: Callable[[Role], TestClient]) -> TestClient:
 
 requires_model = pytest.mark.skipif(
     not MODEL_PATH.exists(),
-    reason="model weights not downloaded (python scripts/download_weights.py)",
+    reason="custom model not downloaded (python scripts/download_models.py custom)",
 )

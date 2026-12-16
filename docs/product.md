@@ -19,7 +19,7 @@ Some universities do not permit male and female students to be together on campu
 
 When a breach is detected, the system **captures both people at that moment**: the full frame plus an individual crop of each person. It then creates one event with the evidence, the camera, the time, the measured distance and how long the breach lasted.
 
-**Measuring metres.** A single camera sees pixels, not metres. A real-world distance needs **per-camera calibration**: an installer marks a few points of known distance on the floor once, and the system computes a ground-plane mapping. Without calibration, the system falls back to an estimate based on a person's apparent height in the image, and shows the distance as approximate.
+**Measuring metres.** A single camera sees pixels, not metres. A real-world distance needs **per-camera calibration**: an installer marks a few points of known distance on the floor once, and the system computes a ground-plane mapping. Without calibration, the system falls back to an estimate based on a person's apparent height in the image and the lens's field of view, and shows the distance as approximate. (Since v0.11.0 the estimate is in place, with a 1-second minimum duration; floor calibration and zones follow in Module 13.)
 
 ### 2. Uniform policy (male students)
 
@@ -29,7 +29,7 @@ When a breach is detected, the system **captures both people at that moment**: t
 | Compliant uniform | **White shirt** with **grey or black trousers** |
 | Anything else | Uniform violation |
 
-Detection uses the custom-trained YOLOv8 model, whose classes include `Male_Compliant`, `Male_Violation` and `Female`. A violation is only raised after it has been seen consistently over several frames of the same tracked person, not from a single frame. This avoids false alarms from motion blur, occlusion or someone turning around.
+Since v0.11.0, people are found by a pretrained person detector (YOLOX) and each tracked person is compared with written descriptions by an image-text model (SigLIP): *a man* or *a woman*, and the uniform (*white shirt*, *grey trousers*, *black trousers*) against other outfits. Because the uniform is described in words, an institution with a different uniform changes a setting instead of retraining a model. A violation is only raised after several looks at the same tracked person agree, not from a single frame. See [models.md](models.md). This avoids false alarms from motion blur, occlusion or someone turning around.
 
 ### 3. Attendance and exam eligibility
 
@@ -67,8 +67,8 @@ Attendance is the enterprise core of the product. Its quality bar is that of ent
 Live monitoring must be smooth and fast:
 
 - Video capture, inference and streaming run in separate stages, so a slow step never freezes the video. Each stage works on the most recent frame and drops stale frames instead of building a backlog.
-- Inference runs on the fastest engine in the machine: Intel OpenVINO on Intel graphics and NPUs, ONNX Runtime on the CPU or on CUDA/DirectML GPUs, with OpenCV as the fallback, plus vectorised post-processing. (Since v0.10.0, an ordinary Intel laptop keeps up with a 30 fps camera at about 20 ms from camera to screen.)
-- Multi-object tracking (ByteTrack) keeps identities stable between frames, so heavy models do not need to run on every frame.
+- Inference runs on the fastest engine in the machine: Intel OpenVINO on Intel graphics and NPUs, ONNX Runtime on the CPU or on CUDA/DirectML GPUs, with OpenCV as the fallback, plus vectorised post-processing. (Since v0.11.0, an ordinary Intel laptop runs the full pipeline, with every person recognised, at 27 fps and about 55 ms from camera to screen.)
+- Multi-object tracking (ByteTrack) keeps identities stable between frames, so heavy models do not need to run on every frame: recognition looks at each person a few times on a background thread and the decision is kept with the track.
 - Frames per second, latency and dropped frames are measured and shown, and are covered by benchmarks.
 
 ## Selling to many universities
@@ -95,5 +95,6 @@ These points need a decision before the product is sold. The technical work is p
 | Component | License | Implication |
 | --- | --- | --- |
 | UniShield 360 source code | AGPL-3.0 (copyright: the author) | As the copyright holder, the author can sell the product under a separate commercial license (dual licensing). Third parties who use the public AGPL code must publish their changes |
-| Detector trained with Ultralytics YOLOv8 | AGPL-3.0 (Ultralytics) | Selling the product under AGPL-3.0, with source code available to customers, is allowed. Closed-source distribution of a YOLOv8-trained model requires an **Ultralytics Enterprise License**. Since v0.9.0 the product reads classes from any YOLO-format ONNX model, so the detector can instead be retrained with a permissively licensed architecture without code changes. **Owner's decision, needed before the first closed-source sale** |
+| Default models: YOLOX (Megvii) and SigLIP (Google) | Apache-2.0 | Commercial use, including closed-source distribution, is allowed with attribution and the licence text. Since v0.11.0 these are the default, so the product no longer depends on an AGPL model |
+| Optional custom detector trained with Ultralytics YOLOv8 | AGPL-3.0 (Ultralytics) | Only used with `UNISHIELD_DETECTOR=custom`. Closed-source distribution of a YOLOv8-trained model requires an **Ultralytics Enterprise License**; leave it out of closed-source builds |
 | Face detection and recognition models | Varies | Many popular face-recognition models are licensed for *non-commercial use only*. Modules 18–19 will use only models whose licenses allow commercial use |

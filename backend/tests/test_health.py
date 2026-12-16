@@ -41,6 +41,14 @@ def test_readiness_degraded_when_model_missing(settings, tmp_path: Path) -> None
     assert body["components"]["model"]["status"] == "down"
 
 
+def test_readiness_lists_missing_general_models(settings, tmp_path: Path) -> None:
+    app = create_app(settings.model_copy(update={"detector": "general", "models_dir": tmp_path}))
+    with TestClient(app) as client:
+        model = client.get("/health/ready").json()["components"]["model"]
+    assert model["status"] == "down"
+    assert model["detail"] == ("model file missing: yolox_tiny.onnx, vision_model_fp16.onnx")
+
+
 def test_readiness_503_when_database_unreachable(client: TestClient, app: FastAPI) -> None:
     class BrokenEngine:
         def connect(self):

@@ -62,6 +62,11 @@ def video_status(request: Request, _: MonitoringUser) -> LiveVideoStatus:
         latency_ms=round(status.latency_ms, 1),
         frames_processed=status.frames_processed,
         frames_dropped=status.frames_dropped,
+        detector=pipeline.detector_name,
+        recognizer=status.recognizer or None,
+        recognition=pipeline.recognition_mode,
+        recognition_ms=round(status.recognition_ms, 1),
+        people=status.people,
         error=status.last_error,
     )
 

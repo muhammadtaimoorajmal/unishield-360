@@ -17,15 +17,16 @@ Campus compliance, monitoring and attendance intelligence.<br/>
 [![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)](frontend/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind%20CSS-4-06B6D4?logo=tailwindcss&logoColor=white)](frontend/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white)](docs/database.md)
-[![YOLOv8](https://img.shields.io/badge/YOLOv8-custom%20trained-00FFFF)](ml/)
-[![ONNX](https://img.shields.io/badge/ONNX-runtime%20model-005CED?logo=onnx&logoColor=white)](ml/)
+[![YOLOX](https://img.shields.io/badge/YOLOX-person%20detection-00A0E9)](docs/models.md)
+[![SigLIP](https://img.shields.io/badge/SigLIP-gender%20%26%20uniform-4285F4)](docs/models.md)
+[![ONNX](https://img.shields.io/badge/ONNX%20Runtime%20%C2%B7%20OpenVINO-005CED?logo=onnx&logoColor=white)](docs/models.md#speed)
 
 [Why UniShield](#why-unishield-360) ·
 [Capabilities](#capabilities) ·
 [Screenshots](#screenshots) ·
 [How it works](#how-it-works) ·
 [Get started](#get-started) ·
-[Model](#the-detection-model) ·
+[Models](#the-perception-models) ·
 [Documentation](#documentation) ·
 [Roadmap](#roadmap) ·
 [Licensing](#licensing)
@@ -35,7 +36,7 @@ Campus compliance, monitoring and attendance intelligence.<br/>
 ---
 
 > [!NOTE]
-> **Pre-release, version 0.10.** The platform core (accounts and roles, access governance, English and Urdu, the review queue, attendance and eligibility, containerised deployment) works today. The live vision features are being completed module by module towards **v1.0**. Every capability's status is stated in the [table below](#capabilities) and in the [roadmap](docs/roadmap.md).
+> **Pre-release, version 0.11.** The platform core (accounts and roles, access governance, English and Urdu, the review queue, attendance and eligibility, containerised deployment) and live gender-mixing and uniform detection on any camera work today. Camera management, real-time alerts, the control room and face attendance are being completed module by module towards **v1.0**. Every capability's status is stated in the [table below](#capabilities) and in the [roadmap](docs/roadmap.md).
 
 ## Why UniShield 360
 
@@ -57,17 +58,19 @@ Administrators and security officers watch every camera from one screen, with de
 - **Accountable by design.** Every sign-in and account change is recorded with who did it, when and from where, and every review decision with the reviewer and the time.
 - **Two languages, done properly.** The complete interface in English and Urdu, with a true right-to-left layout and the Nastaliq typeface, chosen per user.
 - **Runs on the institution's own servers.** One-command installation with Docker, PostgreSQL and automatic HTTPS. Video and evidence never leave the campus.
-- **Smooth live video.** Detection runs on the fastest hardware in the machine, including Intel integrated graphics, and the picture is never more than one frame behind the camera: 30 frames per second with about 20 ms from camera to screen on an ordinary laptop.
-- **Honest about accuracy.** The detector is measured on footage it has never seen, with published methods and confidence intervals, not on its own training data.
+- **Smooth live video.** Detection runs on the fastest hardware in the machine, including Intel integrated graphics, and recognising each person happens beside the video, never in its way: 27 frames per second with about 55 ms from camera to screen on an ordinary laptop, with every person checked.
+- **Works on any camera, honestly measured.** Pretrained, openly licensed models need no training on the institution's footage. On 18 hand-labelled real-world clips, every expected event was raised and no false one (31 of 31 checks). A built-in scenario runner lets each institution repeat the test on its own cameras.
 
 ## Capabilities
 
 | Capability | What it covers | Status |
 | --- | --- | --- |
-| **Gender-mixing monitoring** | Male/female pairs within the configured distance, both people captured, events sent to the security review queue | 🟡 Detection, tracking and events work on a pixel-distance rule. Metric (5 m) calibration, minimum duration and walking-together detection: Module 13 |
-| **Uniform compliance (men only)** | Men out of uniform flagged with snapshot evidence; women never evaluated | 🟡 Works on live video with the three policy classes (v0.9.0). Multi-frame confirmation: Module 14 |
+| **Gender-mixing monitoring** | A man and a woman within 5 m for at least 1 second, including walking together; one event per pair, with both people in the snapshot, sent to the security review queue | 🟢 v0.11.0, distance in metres from the lens and body height. Per-camera calibration and zones: Module 13 |
+| **Uniform compliance (men only)** | Men not in a white shirt with grey or black trousers flagged with snapshot evidence, after several looks agree; women never evaluated; the uniform is described in words and can be changed without retraining | 🟢 v0.11.0. Uniform settings in the web app: Module 14 |
+| **Perception engine** | YOLOX person detection, ByteTrack tracking, SigLIP gender and uniform recognition on a background thread; any camera, portrait or landscape, up to 4K ([models](docs/models.md)) | 🟢 v0.11.0 |
+| **Scenario testing** | Play labelled clips through the live pipeline and score every expected event; JSON reports and event snapshots ([guide](docs/scenario-testing.md)) | 🟢 v0.11.0 |
 | **Fast inference engine** | ONNX Runtime by default, Intel OpenVINO for Intel GPUs and NPUs, CUDA and DirectML when installed, OpenCV as the fallback; chosen automatically. Newest-frame capture, background evidence writing, and live frame rate, delay and detection time on the monitoring page | 🟢 v0.10.0 ([benchmarks](docs/model-evaluation.md#speed)) |
-| **Detector evaluation and retraining** | Leakage-safe test sets, per-class and per-policy accuracy with confidence intervals, reproducible training and export | 🟢 v0.9.0 ([guide](docs/model-evaluation.md)) |
+| **Custom detector tooling** | For institutions that train their own policy-class detector: leakage-safe test sets, per-class accuracy with confidence intervals, reproducible training and export | 🟢 v0.9.0 ([guide](docs/model-evaluation.md)) |
 | **Security review** | Review queue with evidence viewer, status and policy filters; confirm, dismiss or reopen with undo; reviewer and time recorded | 🟢 v0.6.0 |
 | **Attendance management** | Courses, automatic N-week timetables, theory and lab enrollment, per-session marking | 🟢 Manual marking. Corrections and locking: Modules 21–23 |
 | **Exam eligibility** | Attendance percentage per course and component, with eligible, at-risk and not-eligible bands | 🟢 Working. Counting rules refined in Module 24 |
@@ -123,12 +126,14 @@ flowchart LR
 
     subgraph Backend["Backend · FastAPI"]
         CAP["Capture thread<br/>newest frame only"]
-        DET["Detector<br/>YOLOv8n · ONNX Runtime / OpenVINO<br/>3 policy classes"]
-        TRK["Tracker"]
-        POL["Policy rules<br/>gender mixing · uniform (men)"]
+        DET["Person detector<br/>YOLOX · ONNX Runtime / OpenVINO"]
+        TRK["ByteTrack<br/>one id per person"]
+        REC["Recognition thread<br/>SigLIP · gender · uniform"]
+        POL["Policy rules<br/>gender mixing (5 m) · uniform (men)"]
         API["REST API<br/>roles · audit · attendance · eligibility"]
         STREAM["Live stream"]
         CAP --> DET --> TRK --> POL
+        TRK --> REC --> POL
     end
 
     subgraph Storage["Storage"]
@@ -150,10 +155,11 @@ flowchart LR
 ```
 
 1. A capture thread reads the camera continuously and keeps only the newest frame, so slow processing never builds a backlog of old video.
-2. Each frame is letterboxed exactly as in training and passed to the detector, running on the fastest engine available (an Intel GPU through OpenVINO, ONNX Runtime on the CPU, or CUDA/DirectML), which finds people and gives each one a **policy role**: man in uniform, man not in uniform, or woman.
-3. A tracker follows each person from frame to frame.
-4. Policy rules raise an event when a man and a woman are close together, or when a man is not in uniform. Repeated events for the same people are suppressed for a cooldown period.
-5. Each event is stored in the background, with a snapshot and the detector's confidence, and appears in the **review queue**, where a security officer confirms or dismisses it.
+2. The frame is scaled to the processing size without changing its shape, and **YOLOX** finds every person in it, on the fastest engine available (an Intel GPU through OpenVINO, ONNX Runtime on the CPU, or CUDA/DirectML).
+3. **ByteTrack** follows each person from frame to frame with a stable id, even through short occlusions.
+4. A background thread crops each person from the full-resolution frame and asks **SigLIP** whether they look like a man or a woman and, for men, whether they wear the uniform. Each person's last eight looks are combined, so one bad frame never flips a decision, and the video never waits.
+5. Policy rules raise an event when a man and a woman stay within 5 m of each other for a second (distance estimated in metres from the lens and the people's height in the picture), or when a man is not in uniform. Repeated events for the same people are suppressed for a cooldown period.
+6. Each event is stored in the background, with a snapshot, and appears in the **review queue**, where a security officer confirms or dismisses it.
 
 The current and target designs are described in [docs/architecture.md](docs/architecture.md).
 
@@ -163,7 +169,7 @@ The current and target designs are described in [docs/architecture.md](docs/arch
 | --- | --- |
 | Web app | Next.js 16 (App Router, Turbopack), React 19, TypeScript, Tailwind CSS 4, Lucide icons, Sonner |
 | API | Python 3.12+, FastAPI, SQLAlchemy 2, Alembic, Pydantic 2, PyJWT, Argon2 |
-| Computer vision | Custom-trained YOLOv8n exported to ONNX; ONNX Runtime, Intel OpenVINO (optional) and OpenCV inference engines; class roles read from model metadata |
+| Computer vision | YOLOX person detection, ByteTrack (own implementation), SigLIP zero-shot recognition; ONNX Runtime, Intel OpenVINO (optional) and OpenCV inference engines; optional custom YOLOv8n detector |
 | Model tooling | `unishield_ml`: evaluation, leakage-safe datasets, Ultralytics training and export, benchmarks |
 | Data | PostgreSQL 17 (SQLite for development), Alembic migrations |
 | Delivery | Docker (multi-architecture, signed provenance), Docker Compose, Caddy (automatic HTTPS), GitHub Actions, CodeQL, Dependabot |
@@ -191,7 +197,7 @@ Open **<http://localhost:8080>**. For a demonstration with sample data, run `doc
 ```bash
 git clone https://github.com/muhammadtaimoorajmal/unishield-360.git
 cd unishield-360
-python scripts/download_weights.py        # fetches and verifies the detection model
+python scripts/download_models.py         # fetches and verifies the models (about 300 MB)
 ```
 
 **API:**
@@ -233,32 +239,38 @@ python -m app.db create-admin --email it@university.edu --name "IT Office"      
 
 The database schema is created and migrated automatically on start-up. Configuration is read from `UNISHIELD_*` environment variables or `backend/.env`; every option is listed in [backend/.env.example](backend/.env.example). Health checks are served at `/health/live` and `/health/ready`.
 
-## The detection model
+## The perception models
 
-UniShield uses a **custom YOLOv8n detector** trained on a project-specific dataset with Ultralytics, exported to ONNX (12.3 MB). It runs on the fastest inference engine the server has: Intel OpenVINO on Intel graphics or NPUs, ONNX Runtime on the CPU (or CUDA and DirectML GPUs), and OpenCV as the fallback.
+UniShield uses pretrained, openly licensed models, so it works on any campus camera without collecting and labelling footage first:
 
-| Policy role | Meaning | Used by |
+| Job | Model | Licence |
 | --- | --- | --- |
-| `male_compliant` | Man in the uniform: white shirt with grey or black trousers | Gender mixing |
-| `male_violation` | Man not in the uniform | Gender mixing, uniform compliance |
-| `female` | Woman; never evaluated for uniform | Gender mixing |
+| Find people | [YOLOX](https://github.com/Megvii-BaseDetection/YOLOX)-tiny (nano and s also available) | Apache-2.0 |
+| Follow each person | ByteTrack, implemented in UniShield | AGPL-3.0 (this project) |
+| Man or woman; uniform or not | [SigLIP](https://huggingface.co/google/siglip-base-patch16-224), compared with written descriptions | Apache-2.0 |
 
-The backend reads the class names stored in the model file and maps them to these roles **by name**, so a retrained model works without code changes; classes without a role are ignored. The shipped model also carries four leftover classes from an earlier dataset, which the detector never scores.
+Because the uniform is described in words (`white shirt`, `black trousers`, `grey trousers`), an institution with a different uniform changes two settings instead of retraining a model.
 
-**Accuracy.** The training run reported mAP50 0.995. With the Ultralytics formula that is the score of a *perfect* detector, reached from the first epoch, which points to near-duplicate video frames in both training and validation data. Those numbers are therefore not a measure of real-world accuracy. UniShield ships the tools to measure it properly: clip-level splits, leakage checks, and evaluation on footage the model has never seen, reporting per-class precision and recall with 95% confidence intervals, gender accuracy and uniform accuracy. Results on a campus test set will be published in the [model card](ml/README.md).
+**Accuracy.** Measured with the [scenario runner](docs/scenario-testing.md) on 19 real-world clips of people walking, labelled by hand (three with unclear genders left unscored):
 
-**Speed.** Measured with `python -m unishield_ml benchmark --compare` on a laptop with a 13th-generation Intel Core i5-1334U (640 × 480 frames, total detection time per frame):
-
-| Engine and device | Per frame | Frames per second |
+| Situation | Clips | Result |
 | --- | ---: | ---: |
-| OpenVINO · Intel Iris Xe graphics (FP32) | 16.4 ms | 61 |
-| ONNX Runtime · CPU | 36.5 ms | 27 |
-| OpenCV 5 · CPU (fallback) | 40.0 ms | 25 |
-| OpenCV 4 · CPU (v0.9.0) | 70.9 ms | 14 |
+| A man and a woman walking together: mixing, and the man's uniform | 7 | 7 of 7 |
+| A woman alone: nothing raised | 2 | 2 of 2 |
+| A man alone in uniform: nothing raised | 2 | 2 of 2 |
+| A man alone not in uniform: uniform event only | 4 | 4 of 4 |
+| Other scored clips | 3 | 3 of 3 |
 
-With OpenVINO installed, the live pipeline keeps up with a 30 fps camera, about 20 ms from camera to screen, with no dropped frames.
+That is 31 of 31 checks, with the same result on an Intel GPU and on a plain CPU. The small test set shows that the pipeline works; it is not a precise error rate, so each institution should run the scenario runner on its own cameras. Limits are listed in the [model guide](docs/models.md#limitations).
 
-See the [model card](ml/README.md) and the [model evaluation and data guide](docs/model-evaluation.md).
+**Speed.** On a laptop with an Intel Core i5-1334U:
+
+| Path | Person detection | Recognition per person (background) | Live video |
+| --- | ---: | ---: | ---: |
+| Intel Iris Xe graphics (OpenVINO) | 13.9 ms | 36–41 ms | 27 fps, 55 ms camera to screen |
+| CPU (ONNX Runtime) | 21.7 ms | about 77 ms | 19 fps in Docker, 79 ms |
+
+A custom YOLOv8n detector trained on policy classes is still supported (`UNISHIELD_DETECTOR=custom`) for institutions that train their own; the [evaluation guide](docs/model-evaluation.md) covers that path. The model shipped with earlier versions scored 0 of 31 on the same clips, which is why the default changed.
 
 ## Documentation
 
@@ -270,8 +282,10 @@ See the [model card](ml/README.md) and the [model evaluation and data guide](doc
 | [Authentication](docs/authentication.md) | Roles and permissions, tokens, CSRF, brute-force protection |
 | [Languages](docs/i18n.md) | English and Urdu, right-to-left layout, translating text |
 | [Database](docs/database.md) | Schema, integrity rules, migrations, demo data |
-| [Model card](ml/README.md) | Detector, classes, training configuration, limitations |
-| [Model evaluation and data guide](docs/model-evaluation.md) | Test clips, labelling, evaluation reports, retraining, speed |
+| [Models](docs/models.md) | Perception stack, downloads, speed, accuracy, limitations, changing the uniform |
+| [Scenario testing](docs/scenario-testing.md) | Checking UniShield on your own footage |
+| [Custom model card](ml/README.md) | The optional custom detector: classes, training configuration, limitations |
+| [Custom model evaluation](docs/model-evaluation.md) | Test clips, labelling, evaluation reports and retraining for the custom detector |
 | [Roadmap](docs/roadmap.md) | The module plan and release conventions |
 | [Project audit](docs/project-audit.md) | The technical audit that started the rebuild, and its issue register |
 | [Changelog](CHANGELOG.md) | Every release |
@@ -282,9 +296,9 @@ See the [model card](ml/README.md) and the [model evaluation and data guide](doc
 unishield-360/
 ├── backend/        FastAPI service: API, database, authentication, computer-vision pipeline
 ├── frontend/       Next.js web application (English and Urdu)
-├── ml/             Model tooling (unishield_ml), training recipe, model card; weights downloaded
+├── ml/             Custom-detector tooling (unishield_ml), training recipe, model card
 ├── deploy/         Reverse-proxy configuration (Caddy)
-├── scripts/        Weight download and dependency locking
+├── scripts/        Model download and dependency locking
 ├── docs/           Product, deployment, architecture, security, languages, database, model evaluation
 ├── .github/        CI, CodeQL, Docker publishing, Dependabot, issue and pull-request templates
 ├── compose.yaml    The complete stack: proxy, web app, API, PostgreSQL
@@ -299,7 +313,7 @@ UniShield 360 is delivered in **30 modules across six phases**. Every module is 
 | --- | --- | --- | --- |
 | 1 · Foundation | 1–6 | Repository, backend architecture, database and migrations, authentication, CI/CD and Docker, design system | ✅ Complete |
 | 2 · Platform | 7–8 | Platform owner and access governance, English and Urdu | ✅ Complete |
-| 3 · Vision control room | 9–17 | Class taxonomy and evaluation, ONNX Runtime, tracking, camera workers, gender-mixing and uniform engines, evidence, real-time alerts, control room | 🔄 In progress (Modules 9–10 ✅) |
+| 3 · Vision control room | 9–17 | Class taxonomy and evaluation, inference engines, perception engine, camera workers, gender-mixing and uniform engines, evidence, real-time alerts, control room | 🔄 In progress (Modules 9–11 ✅) |
 | 4 · Face attendance | 18–20 | Consent-based enrollment, recognition engine, automated attendance with review | ⏳ |
 | 5 · Academic core | 21–25 | Semesters and timetables, people and enrollment, attendance marking, eligibility, reports and student portal | ⏳ |
 | 6 · Ship | 26–30 | Analytics, data governance, end-to-end testing, hardening, v1.0.0 | ⏳ |
@@ -312,7 +326,8 @@ UniShield 360 processes images of people, and some of its features involve sensi
 
 - **Flags, not verdicts.** Computer-vision output never triggers automatic action against a person. Every event goes to a human reviewer, who can dismiss it.
 - **Configurable policies.** Each monitoring policy can be tuned or switched off to match the institution's rules.
-- **Measured accuracy.** The detector is evaluated on footage it has never seen, and the method and its limits are published.
+- **Measured accuracy.** The models are evaluated on footage they have never seen, the method and its limits are published, and institutions can repeat the test on their own cameras.
+- **Appearance, not identity.** Gender is inferred from how a person looks and can be wrong, which is one more reason every event goes to a reviewer ([limitations](docs/models.md#limitations)).
 - **Consent for biometrics.** Face recognition (Modules 18–20) will require explicit enrollment consent, encrypted storage of templates and a manual fallback.
 - **Data minimisation.** Evidence and biometric data stay on the institution's servers and will follow configurable retention limits (Module 15 and Module 27).
 - **Institutional approval.** Each deployment must be approved by the institution and comply with local privacy and data-protection law.
@@ -323,7 +338,7 @@ Issues and suggestions are welcome; please read [CONTRIBUTING.md](CONTRIBUTING.m
 
 ## Licensing
 
-The source code is released under the **GNU Affero General Public License v3.0** ([LICENSE](LICENSE)). The detection model was trained with [Ultralytics YOLOv8](https://github.com/ultralytics/ultralytics), which is also AGPL-3.0.
+The source code is released under the **GNU Affero General Public License v3.0** ([LICENSE](LICENSE)). The default models, YOLOX and SigLIP, are Apache-2.0 and are downloaded from their publishers; the optional custom detector was trained with [Ultralytics YOLOv8](https://github.com/ultralytics/ultralytics) (AGPL-3.0). Third-party notices are in [docs/models.md](docs/models.md#third-party-notices).
 
 Institutions that need a commercial licence, installation support or a supported deployment can contact the author through [GitHub](https://github.com/muhammadtaimoorajmal). Licensing considerations for commercial distribution are summarised in [docs/product.md](docs/product.md#licensing-notes-for-commercial-sale).
 

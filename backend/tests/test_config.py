@@ -34,11 +34,22 @@ def test_camera_source_value(raw: str, expected: int | str) -> None:
 
 
 def test_environment_variables_override_defaults(monkeypatch) -> None:
-    monkeypatch.setenv("UNISHIELD_PROXIMITY_THRESHOLD_PX", "220")
+    monkeypatch.setenv("UNISHIELD_MIXING_DISTANCE_M", "3.5")
     monkeypatch.setenv("UNISHIELD_CAMERA_ENABLED", "false")
+    monkeypatch.setenv("UNISHIELD_UNIFORM_BOTTOMS", "navy trousers, black trousers")
     settings = Settings(_env_file=None)
-    assert settings.proximity_threshold_px == 220
+    assert settings.mixing_distance_m == 3.5
     assert settings.camera_enabled is False
+    assert settings.uniform_bottoms == ["navy trousers", "black trousers"]
+
+
+def test_computer_vision_defaults() -> None:
+    settings = Settings(_env_file=None)
+    assert settings.detector == "general"
+    assert settings.person_model == "yolox-tiny"
+    assert settings.mixing_distance_m == 5.0
+    assert settings.uniform_top == "white shirt"
+    assert settings.models_dir.is_absolute()
 
 
 def test_invalid_values_are_rejected() -> None:

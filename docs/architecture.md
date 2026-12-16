@@ -2,7 +2,7 @@
 
 This document describes the system **as it is today** and the **target architecture** the rebuild is moving towards. It is updated as modules land.
 
-## Current architecture (v0.10.0)
+## Current architecture (v0.11.0)
 
 ```mermaid
 flowchart TB
@@ -15,17 +15,20 @@ flowchart TB
         CAPT["Capture thread<br/>newest frame only, stale frames skipped"]
         VP["Processing thread<br/>app/cv/pipeline.py"]
         REC["Evidence writer thread"]
-        DET["PersonDetector<br/>YOLOv8n ONNX · scores policy classes only"]
+        DET["YoloxPersonDetector<br/>app/cv/person_detector.py<br/>(or the custom policy-class detector)"]
         ENG["Inference engine<br/>app/cv/inference.py<br/>OpenVINO GPU/NPU · ONNX Runtime · OpenCV"]
-        CLS["Class taxonomy<br/>app/cv/taxonomy.py · names from model metadata"]
-        TRK["CentroidTracker"]
-        PROX["GenderProximityAnalyzer<br/>pairwise pixel distance"]
+        TRK["ByteTracker<br/>app/cv/tracker.py"]
+        RW["Recognition worker thread<br/>app/cv/recognition.py · SigLIP"]
+        EVB["EvidenceBook<br/>app/cv/evidence.py · last 8 looks per person"]
+        PROX["GenderMixingAnalyzer<br/>app/cv/proximity.py · metres, minimum duration"]
         REST["REST routes<br/>app/api/routes/*"]
         SVC["Services<br/>auth · access rules · audit trail · timetable · eligibility"]
         HEALTH["/health/live · /health/ready"]
         MJPEG["/api/v1/video_feed (MJPEG)<br/>/api/v1/video_feed/status"]
-        CAPT --> VP --> DET --> CLS --> TRK --> PROX
+        CAPT --> VP --> DET --> TRK --> PROX
+        TRK --> RW --> EVB --> PROX
         DET --> ENG
+        RW --> ENG
         VP --> REC
         REST --> SVC
         AUTH --> REST
@@ -70,7 +73,7 @@ flowchart TB
 | `app/models/` | `User`, `RefreshToken`, `AuditEvent`, `Course`, `Enrollment`, `ClassSession`, `AttendanceRecord`, `Violation`, plus `StrEnum` value sets. Enums, uniqueness, ranges and cascades are enforced by the database |
 | `app/schemas/` | Pydantic request and response models, grouped by domain |
 | `app/services/` | `auth.py` (credential checks, session issue, refresh rotation with reuse detection, revocation, signed-in devices), `access.py` (who may manage which accounts and grant which roles), `audit.py` (the audit trail), `timetable.py` (session generation, enrollment coverage, attendance rows) and `eligibility.py` (percentages and bands) — pure logic, unit-tested without HTTP |
-| `app/cv/` | `model_info.py` reads class names and export details from the ONNX file's metadata; `taxonomy.py` maps class names to the three policy roles (`male_compliant`, `male_violation`, `female`) and ignores every other class; `inference.py` the inference engines (ONNX Runtime, OpenVINO, OpenCV), automatic choice of the fastest and fallback when a configured one cannot start; `detector.py` training-identical letterbox, a warm-up run that checks the model's output at start-up, vectorised decoding restricted to policy classes, and NMS, with per-stage timings; `tracker.py`; `proximity.py`; `pipeline.py` the capture, processing and evidence threads, overlays, event recording with the detection's confidence, MJPEG frame sharing and live performance figures. The ML tooling in `ml/` (evaluation, datasets, training) reuses this detector, see [model-evaluation.md](model-evaluation.md) |
+| `app/cv/` | **General perception (default):** `catalog.py` the downloadable model files; `person_detector.py` YOLOX pre-processing, grid decoding and NMS for the COCO person class; `tokenizer.py` a dependency-free SigLIP tokeniser; `recognition.py` the uniform policy in words, the bundled prompt embeddings (`data/prompt_bank.npz`), the SigLIP image engine (OpenVINO FP16 on Intel GPUs, ONNX Runtime INT8 on CPUs), person crops and the background `RecognitionWorker`; `evidence.py` per-person evidence windows, decisions and scheduling priority; `factory.py` builds the detector, recogniser and pipeline from settings and lists missing model files; `scenarios.py` and `__main__.py` the scenario runner (`python -m app.cv`). **Shared:** `tracker.py` ByteTrack (Kalman filter, two-stage association); `proximity.py` the camera model (distance in metres from field of view and body height) and the gender-mixing rule with minimum duration. **Custom detector:** `model_info.py` reads class names and export details from the ONNX file's metadata; `taxonomy.py` maps class names to the three policy roles (`male_compliant`, `male_violation`, `female`) and ignores every other class; `inference.py` the inference engines (ONNX Runtime, OpenVINO, OpenCV), automatic choice of the fastest and fallback when a configured one cannot start; `detector.py` training-identical letterbox, a warm-up run that checks the model's output at start-up, vectorised decoding restricted to policy classes, and NMS, with per-stage timings; `pipeline.py` the capture, processing and evidence threads, aspect-preserving resizing, overlays with each person's status, event recording, MJPEG frame sharing and live performance figures. The ML tooling in `ml/` (evaluation, datasets, training) reuses this detector, see [model-evaluation.md](model-evaluation.md) |
 | `app/api/` | `deps.py` authentication (bearer or cookie + CSRF) and `require_roles`. Routes: `health`, `auth`, `users` (and the `/api/v1/audit` access log), `media`, `violations`, `attendance` (and the legacy `/api/v1/attendance/{id}` route), `stream` (MJPEG and the WebSocket placeholder) |
 
 ### Request lifecycle
@@ -89,6 +92,7 @@ flowchart TB
 - Events are handed to a single evidence-writer thread, so writing a snapshot and a database row never pauses the video. Stopping the pipeline waits for events already raised.
 - The pipeline measures the published and captured frame rates, detection time and the delay from camera to published frame, served at `GET /api/v1/video_feed/status` and summarised in `/health/ready`.
 - Each processed frame is JPEG-encoded once and published through a condition variable. Every MJPEG viewer waits for the next new frame instead of polling.
+- Person recognition never blocks the processing thread. Each frame, up to `UNISHIELD_RECOGNITIONS_PER_FRAME` people are queued for the recognition worker, most urgent first (new, then undecided, then due for a re-check); the queue holds at most four jobs and one per person, so it can never fall behind. Crops are cut from the full-resolution frame.
 - Events are rate-limited per track and type by `UNISHIELD_VIOLATION_COOLDOWN_SECONDS`. Snapshots are written after all overlays are drawn, with collision-free file names.
 - `GET /health/ready` reports the database (including its schema revision), model and camera states; it returns 503 only when the database is unreachable or not migrated.
 
@@ -124,11 +128,13 @@ flowchart LR
 
     subgraph Worker["Video worker(s)"]
         ING[Ingestion & reconnect]
-        INF[ONNX Runtime detector]
+        INF[Person detector<br/>YOLOX]
         BT[ByteTrack]
-        POL[Policy engines<br/>uniform · proximity]
+        REC[Recognition<br/>SigLIP · gender · uniform]
+        POL[Policy engines<br/>uniform · gender mixing]
         FR[Face recognition<br/>attendance]
         ING --> INF --> BT --> POL
+        BT --> REC --> POL
         BT --> FR
     end
 

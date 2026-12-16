@@ -1,6 +1,8 @@
 # UniShield 360: machine-learning workspace
 
-This folder holds everything about the UniShield detection model:
+This folder holds everything about UniShield's optional **custom detector**, a YOLOv8n model trained on the policy classes (`UNISHIELD_DETECTOR=custom`). The default perception stack (YOLOX and SigLIP, pretrained, no training needed) is described in [docs/models.md](../docs/models.md); on real-world footage it replaced this model, which scored 0 of 31 scenario checks.
+
+Here you find:
 
 - the weights (downloaded, not committed);
 - the model card below;
@@ -35,7 +37,7 @@ The tools install on top of the backend:
 ```bash
 pip install -e backend
 pip install -e "ml[dev]"            # add ,train for training: "ml[dev,train]"
-python scripts/download_weights.py
+python scripts/download_models.py custom
 python -m unishield_ml --help
 ```
 
@@ -61,8 +63,8 @@ Tests: `cd ml && pytest`.
 The weights are published as assets of the [`models-r17`](https://github.com/muhammadtaimoorajmal/unishield-360/releases/tag/models-r17) GitHub Release and are verified against [`weights/SHA256SUMS`](weights/SHA256SUMS):
 
 ```bash
-python scripts/download_weights.py         # runtime model (ONNX) only
-python scripts/download_weights.py --all   # + PyTorch checkpoints for fine-tuning
+python scripts/download_models.py custom                   # runtime model (ONNX) only
+python scripts/download_models.py custom custom-training   # + PyTorch checkpoints for fine-tuning
 ```
 
 | File | Format | Size | Purpose |

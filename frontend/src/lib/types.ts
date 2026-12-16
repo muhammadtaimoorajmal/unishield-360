@@ -143,6 +143,17 @@ export type LiveVideoStatus = {
   frames_processed: number;
   /** Camera frames skipped because a newer one was ready. */
   frames_dropped: number;
+  /** Detection model, e.g. "YOLOX-tiny" or "3 policy classes". Not translated. */
+  detector: string | null;
+  /** Person recogniser and device, e.g. "SigLIP · openvino · GPU"; null when the
+   * detection model itself tells men, women and uniforms apart. Not translated. */
+  recognizer: string | null;
+  /** Who tells men, women and uniforms apart. */
+  recognition: "recogniser" | "detector" | "off";
+  /** Recogniser time per person, in milliseconds. */
+  recognition_ms: number;
+  /** People tracked in the latest frame. */
+  people: number;
   error: string | null;
 };
 
