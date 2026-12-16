@@ -3,8 +3,11 @@
 A single frame can mislead — a person turning, half hidden or blurred. Decisions
 are therefore made per *track*, from several observations:
 
-* **gender** is decided once the average man-versus-woman margin is clear and at
-  least ``min_samples`` observations agree on average;
+* **gender** is decided once at least ``gender_samples`` observations have been
+  made, their average man-versus-woman margin is clear, and most of them
+  (``gender_agreement``) point the same way. A person who keeps looking ambiguous,
+  for example seen from behind in loose clothing, stays undecided and raises no
+  event;
 * **uniform** (men only) is decided from the average uniform margin of the latest
   observations, against the policy threshold.
 
@@ -22,7 +25,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from app.cv.recognition import Observation
+from app.cv.recognition import UNIFORM_VIEWS, Observation
 from app.cv.taxonomy import Gender
 
 
@@ -38,7 +41,7 @@ class TrackEvidence:
         self.male.append(observation.male_margin)
         while len(self.male) > self.window:
             self.male.popleft()
-        if observation.uniform_margin is not None and observation.views >= 2:
+        if observation.uniform_margin is not None and observation.views >= UNIFORM_VIEWS:
             self.uniform.append(observation.uniform_margin)
             while len(self.uniform) > self.window:
                 self.uniform.popleft()
@@ -56,12 +59,16 @@ class TrackEvidence:
 
 @dataclass
 class EvidenceBook:
-    #: Observations needed before deciding.
+    #: Observations needed before deciding the uniform.
     min_samples: int = 2
+    #: Observations needed before deciding gender.
+    gender_samples: int = 3
     #: Average man-versus-woman margin needed to decide gender.
-    gender_margin: float = 0.01
+    gender_margin: float = 0.015
+    #: Share of observations that must agree with the average to decide gender.
+    gender_agreement: float = 0.75
     #: Uniform threshold (see :class:`app.cv.recognition.UniformPolicy`).
-    uniform_threshold: float = 0.02
+    uniform_threshold: float = 0.01
     #: Seconds between re-checks of a person already decided.
     refresh_seconds: float = 2.0
     window: int = 8
@@ -78,10 +85,13 @@ class EvidenceBook:
 
     def gender(self, track_id: int) -> Gender | None:
         evidence = self.tracks.get(track_id)
-        if evidence is None or len(evidence.male) < self.min_samples:
+        if evidence is None or len(evidence.male) < self.gender_samples:
             return None
         score = evidence.male_score
         if abs(score) < self.gender_margin:
+            return None
+        agreeing = sum(1 for m in evidence.male if (m > 0) == (score > 0))
+        if agreeing < self.gender_agreement * len(evidence.male):
             return None
         return Gender.MALE if score > 0 else Gender.FEMALE
 

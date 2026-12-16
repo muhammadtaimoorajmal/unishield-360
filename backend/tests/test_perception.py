@@ -253,8 +253,18 @@ def test_person_crops_cuts_body_parts() -> None:
     assert person_crops(frame, (900, 100, 1000, 150)) is None  # too small
     small = person_crops(frame, (900, 100, 960, 220))  # big enough for gender only
     assert small is not None and small.upper is None and small.lower is None
-    cut = person_crops(frame, (800, 800, 1100, 1080))  # legs below the frame
-    assert cut is not None and cut.upper is not None and cut.lower is None
+    assert crops.complete and small.complete
+    # A person cut off by any edge of the frame is recognised, but never judged for
+    # uniform: the hidden part may be exactly what decides it.
+    for box in [
+        (800, 800, 1100, 1080),  # legs below the frame
+        (0, 100, 200, 600),  # cut at the left
+        (1800, 100, 1920, 600),  # cut at the right
+        (900, 0, 1000, 400),  # head above the frame
+    ]:
+        cut = person_crops(frame, box)
+        assert cut is not None and not cut.complete
+        assert cut.upper is None and cut.lower is None
     whole_only = person_crops(frame, (900, 100, 1000, 500), with_parts=False)
     assert whole_only is not None and whole_only.upper is None
 
@@ -315,18 +325,25 @@ def test_real_recogniser_runs_on_the_cpu() -> None:
 
 # --------------------------------------------------------------------------- evidence
 def test_evidence_decides_gender_after_enough_agreeing_looks() -> None:
-    book = EvidenceBook(min_samples=2, gender_margin=0.01)
+    book = EvidenceBook(gender_samples=3, gender_margin=0.01, gender_agreement=0.75)
     book.add(1, Observation(0.05), at=0.0)
     assert book.gender(1) is None  # one look is not enough
     assert book.leans_male(1)
     book.add(1, Observation(0.03), at=0.1)
+    assert book.gender(1) is None  # nor are two
+    book.add(1, Observation(0.04), at=0.2)
     assert book.gender(1) is Gender.MALE
-    book.add(2, Observation(-0.04), at=0.0)
-    book.add(2, Observation(0.005), at=0.1)
-    assert book.gender(2) is Gender.FEMALE
-    book.add(3, Observation(0.004), at=0.0)
-    book.add(3, Observation(-0.002), at=0.1)
+    for at, margin in enumerate((-0.04, -0.03, -0.02, 0.005)):
+        book.add(2, Observation(margin), at=at / 10)
+    assert book.gender(2) is Gender.FEMALE  # three of four looks agree
+    for at, margin in enumerate((0.004, -0.002, 0.003)):
+        book.add(3, Observation(margin), at=at / 10)
     assert book.gender(3) is None  # too close to call
+    # An ambiguous person whose looks keep flipping stays undecided, even when the
+    # average happens to clear the margin: no event is raised on a guess.
+    for at, margin in enumerate((0.03, -0.02, 0.03, -0.01)):
+        book.add(4, Observation(margin), at=at / 10)
+    assert book.gender(4) is None
     assert book.gender(99) is None
 
 

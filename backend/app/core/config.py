@@ -113,7 +113,7 @@ class Settings(BaseSettings):
     uniform_bottoms: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["black trousers", "grey trousers", "dark grey trousers"]
     )
-    uniform_threshold: float = Field(default=0.02, ge=-0.2, le=0.2)
+    uniform_threshold: float = Field(default=0.01, ge=-0.2, le=0.2)
 
     # Gender-mixing policy: a man and a woman within this distance for this long.
     mixing_enabled: bool = True

@@ -119,7 +119,7 @@ Settings are read from environment variables prefixed `UNISHIELD_`, or from `bac
 | `UNISHIELD_UNIFORM_ENABLED` | `true` | Uniform policy (men only) |
 | `UNISHIELD_UNIFORM_TOP` | `white shirt` | The uniform's top, in words |
 | `UNISHIELD_UNIFORM_BOTTOMS` | `black trousers,grey trousers,dark grey trousers` | Accepted trousers, comma-separated. Other descriptions than the built-in ones need the `text` model bundle |
-| `UNISHIELD_UNIFORM_THRESHOLD` | `0.02` | Higher is stricter |
+| `UNISHIELD_UNIFORM_THRESHOLD` | `0.01` | Higher is stricter |
 | `UNISHIELD_MIXING_ENABLED` | `true` | Gender-mixing policy |
 | `UNISHIELD_MIXING_DISTANCE_M` | `5` | A man and a woman closer than this, in metres… |
 | `UNISHIELD_MIXING_MIN_SECONDS` | `1` | …for at least this long raise an event |

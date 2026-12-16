@@ -42,14 +42,14 @@ None of the default models were trained on student footage, and none of them sen
    - the uniform (*white shirt*, *black trousers*, *grey trousers*), compared with other outfits, for the whole body, the upper body and the lower body.
 
    New people are looked at first, then people who are still undecided. Decided people are checked again every 2 seconds. The video never waits for this thread.
-4. **Decide.** Each person keeps their last 8 looks. Gender is decided after 2 looks that agree on average; the uniform after 2 looks that show the clothing. One bad frame cannot flip a decision.
+4. **Decide.** Each person keeps their last 8 looks. Gender is decided after at least 3 looks, when their average leans clearly one way (a margin of 0.015) and at least three in four of them agree; a person who looks ambiguous stays undecided rather than being guessed. The uniform is decided after 2 looks that show the whole outfit clearly. One bad frame cannot flip a decision.
 5. **Apply the policies.**
    - **Mixing.** Distance in metres is estimated from the lens's field of view and each person's height in the image, assuming an average height of 1.7 m. A man and a woman closer than the distance setting for the minimum time raise one event per pair.
    - **Uniform.** A man whose uniform score stays below the threshold raises one event.
 
    Repeated events for the same person are suppressed for the cooldown period.
 
-People who are too small to judge are not judged. Gender needs at least 96 pixels of body height and the uniform needs at least 160. When the legs are cut off by the edge of the frame, only the upper body is used for the uniform.
+People who cannot be judged fairly are not judged. Gender needs at least 96 pixels of body height. The uniform needs at least 240 pixels, and the whole person inside the frame: someone cut off by an edge of the picture shows only part of their clothes, so no uniform verdict is given for them.
 
 ## Download
 
@@ -98,28 +98,47 @@ The GPU path uses the FP16 image encoder, whose output matches the full-precisio
 
 ## Accuracy
 
-UniShield is measured on real footage it has never seen, with the [scenario runner](scenario-testing.md). The first test set contains 19 public stock clips of people walking (portrait and landscape, 1080p and 4K, from the front, side and behind). Each clip was labelled by hand with what should happen. Three clips where the gender of the people cannot be seen were left unscored.
+UniShield is measured on real footage it has never seen, with the [scenario runner](scenario-testing.md). Each clip was labelled by hand with what should happen, and the runner checks every expected event and every event that should not happen. Clips where the people's gender cannot be seen are left unscored.
 
-| Situation | Clips | Expected | Result |
-| --- | ---: | --- | --- |
-| A man and a woman walking together | 7 | Mixing event; uniform event for the man | 7 of 7 |
-| A woman alone | 2 | Nothing | 2 of 2 |
-| A man alone, not in uniform | 4 | Uniform event, no mixing | 4 of 4 |
-| A man in a white shirt and black trousers | 2 | Nothing | 2 of 2 |
-| One person whose gender cannot be seen (2); a man walking with a second person (1) | 3 | No mixing; uniform event for the man | 3 of 3 |
-| **Total** | **18 scored** | **31 checks** | **31 of 31** |
+Two kinds of footage were used (v0.11.1):
 
-The results are the same on the GPU path and the CPU path. A man in a white shirt with *beige* trousers is correctly flagged, so the check is not just "is the shirt white".
+- **Public stock clips** of people walking: couples walking together, women alone, men in and out of uniform; portrait and landscape, 1080p and 4K, from the front, side and behind.
+- **Local campus footage** filmed with phones at a Pakistani university: classrooms, corridors, a lab and events, with students in uniform, shalwar kameez, jackets and hoodies, many seated or partly hidden.
 
-The custom YOLOv8n detector shipped with earlier versions scored **0 of 31** on the same clips. Its three policy classes did not fire on any clip (highest score 0.00), and it missed people entirely in several clips. Its reported training accuracy came from near-duplicate frames in its training and validation data (see the [project audit](project-audit.md)). It remains available as `UNISHIELD_DETECTOR=custom` for institutions that retrain it on their own footage.
+| Footage | Scored clips | Checks passed |
+| --- | ---: | ---: |
+| Public stock clips | 27 | 47 of 48 |
+| Local campus footage | 19 | 29 of 32 |
+| **Total** | **46** | **76 of 80** |
+
+By situation, over all 46 clips:
+
+| Check | Result |
+| --- | --- |
+| A man and a woman together: mixing raised | 10 of 12 |
+| No man and woman together: no mixing raised | 32 of 32 (no false mixing) |
+| A man not in uniform: uniform event raised | 28 of 28 |
+| A man in uniform: nothing raised | 6 of 8 |
+
+The four misses:
+
+- **A woman seen from behind in a long coat and hat** was taken for a man, so a couple walking away was not flagged for mixing.
+- **A group photo** of male and female students standing together: several women were taken for men.
+- **Two men in uniform seated behind desks** were flagged: with their trousers hidden, early looks did not show the uniform. Asking for more looks did not help, so this needs calibration on the institution's own cameras (roadmap Module 14).
+
+Calibration on the local footage (v0.11.1) took the compliant men there from 0 of 5 to 3 of 5 without missing any violation, and removed a false uniform event on a woman alone. The results are the same on the GPU path and the CPU path. A man in a white shirt with *beige* trousers is correctly flagged, so the check is not just "is the shirt white".
+
+The custom YOLOv8n detector shipped with earlier versions scored **0 of 31** on the first 18 scored stock clips, where the perception engine scored 31 of 31. Its three policy classes did not fire on any clip (highest score 0.00), and it missed people entirely in several clips. Its reported training accuracy came from near-duplicate frames in its training and validation data (see the [project audit](project-audit.md)). It remains available as `UNISHIELD_DETECTOR=custom` for institutions that retrain it on their own footage.
 
 ### Limitations
 
 - **Gender is inferred from appearance** (clothing, hair, build), not from identity. It can be wrong, especially from behind, at a distance or in poor light. This is why every event goes to a reviewer.
-- **The test set is small.** 18 scored clips are enough to show that the pipeline works, not to give a precise error rate. Institutions should record a few minutes of their own cameras and run the scenario runner before relying on the system.
+- **The test set is small.** 46 scored clips are enough to show that the pipeline works and where it fails, not to give a precise error rate. Institutions should record a few minutes of their own cameras and run the scenario runner before relying on the system.
+- **Partly visible people are not judged on uniform.** People cut off by the frame edge or under 240 pixels tall get no uniform verdict, so a camera should see people whole: mount it to look along a corridor or entrance rather than down at seated rows. Seated people behind desks can still be misjudged.
+- **Ambiguous people stay undecided.** When a person's appearance does not lean clearly to one gender (for example from behind, in a long coat), no gender is decided and no event involves them. This avoids false events at the cost of some missed ones.
 - **Distances are estimates.** They assume people of average height standing on level ground, and a correct field-of-view setting for the lens. Errors of 20–30% are normal. Per-camera calibration is planned (roadmap Module 13).
 - **Zero-shot models can carry biases** from their web-scale training data. SigLIP was chosen over models that showed clear bias in testing: a face age-gender model called a dark-skinned woman 95% male. Still, accuracy should be checked on footage that represents the institution's own students.
-- **Very small people are ignored.** People under 96 pixels tall are tracked but not judged. For wide outdoor views, use a higher processing resolution or `yolox-s`.
+- **Very small people are ignored.** People under 96 pixels tall are tracked but not judged at all. For wide outdoor views, use a higher processing resolution or `yolox-s`.
 
 ## Changing the uniform
 
@@ -128,7 +147,7 @@ The uniform is written in words, so no retraining is needed:
 ```bash
 UNISHIELD_UNIFORM_TOP=white shirt
 UNISHIELD_UNIFORM_BOTTOMS=black trousers,grey trousers,dark grey trousers
-UNISHIELD_UNIFORM_THRESHOLD=0.02
+UNISHIELD_UNIFORM_THRESHOLD=0.01
 ```
 
 The built-in descriptions are ready to use: their embeddings ship with UniShield (`app/cv/data/prompt_bank.npz`). For a different uniform (for example `light blue shirt` with `navy trousers`), install the text encoder once:
@@ -139,7 +158,9 @@ python scripts/download_models.py text
 
 UniShield then encodes the new descriptions at start-up. Without the text encoder, a description that is not built in stops recognition, and the log says which command to run.
 
-The threshold sets how strict the check is. In testing, men in the uniform scored 0.03 to 0.05 and other men scored below 0.01. Raise it to flag borderline cases, lower it to flag only clear ones. Always check a change with the scenario runner.
+The threshold sets how strict the check is: a man whose average uniform score is below it is flagged. The default, 0.01, gave the fewest errors on labelled campus footage (see [Accuracy](#accuracy)). Raise it to flag borderline cases, lower it to flag only clear ones. Always check a change with the scenario runner.
+
+The uniform is compared not only with general outfits (t-shirts, jackets, jeans) but also with local dress that can look like it in a photo, such as a white shalwar kameez or a long kurta, so that these are not mistaken for a shirt and trousers.
 
 Developers who change the built-in descriptions in `app/cv/recognition.py` regenerate the bundled embeddings with `python -m app.cv prompt-bank` (this needs the `text` bundle).
 

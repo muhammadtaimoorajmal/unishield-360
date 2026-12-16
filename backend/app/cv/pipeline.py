@@ -47,6 +47,7 @@ from app.cv.recognition import (
     RecognitionWorker,
     person_crops,
 )
+from app.cv.sources import mask_source
 from app.cv.taxonomy import ClassMeaning, Gender
 from app.cv.tracker import ByteTracker
 from app.models import Violation
@@ -59,6 +60,8 @@ logger = logging.getLogger(__name__)
 # whole person. The general person detector already frames the whole person.
 DEFAULT_HEAD_EXPANSION = 0.45
 MAX_CONSECUTIVE_READ_FAILURES = 30
+#: Seconds without a new frame after which the live figures (fps, people) read zero.
+STALE_SECONDS = 3.0
 MJPEG_BOUNDARY = "frame"
 DEFAULT_JPEG_QUALITY = 80
 VIDEO_FILE_SUFFIXES = frozenset(
@@ -231,6 +234,8 @@ class VideoPipeline:
         """
         self.camera_id = camera_id
         self.source = source
+        #: The source for log lines and error messages, with any password masked.
+        self.display_source = mask_source(str(source))
         self.detector = detector
         self.session_factory = session_factory
         self.snapshot_dir = Path(snapshot_dir)
@@ -263,7 +268,7 @@ class VideoPipeline:
             new_track_threshold=track_threshold if custom else track_threshold + 0.1,
         )
         self.evidence = EvidenceBook(
-            uniform_threshold=recognizer.policy.threshold if recognizer is not None else 0.02
+            uniform_threshold=recognizer.policy.threshold if recognizer is not None else 0.01
         )
         self.mixing = GenderMixingAnalyzer(
             distance_m=mixing_distance_m, min_seconds=mixing_min_seconds
@@ -279,6 +284,7 @@ class VideoPipeline:
         # Newest camera frame: (sequence number, frame, monotonic capture time).
         self._latest_cond = threading.Condition()
         self._latest: tuple[int, np.ndarray, float] | None = None
+        self._frame_interval = 0.0  # smoothed seconds between published frames
         self._taken_seq = 0
 
         # Newest annotated JPEG, shared with every viewer.
@@ -311,7 +317,7 @@ class VideoPipeline:
         logger.info(
             "Video pipeline started (camera=%s, source=%s, engine=%s)",
             self.camera_id,
-            self.source,
+            self.display_source,
             self._status.engine or "none",
         )
 
@@ -389,9 +395,13 @@ class VideoPipeline:
                 if self._frame_seq == last_seq or self._jpeg is None:
                     continue
                 last_seq, jpeg = self._frame_seq, self._jpeg
-            yield (
-                f"--{MJPEG_BOUNDARY}\r\nContent-Type: image/jpeg\r\n\r\n".encode() + jpeg + b"\r\n"
+            # Content-Length lets the browser draw each frame as soon as it has arrived,
+            # instead of waiting for the next boundary.
+            head = (
+                f"--{MJPEG_BOUNDARY}\r\nContent-Type: image/jpeg\r\n"
+                f"Content-Length: {len(jpeg)}\r\n\r\n"
             )
+            yield head.encode() + jpeg + b"\r\n"
 
     # ------------------------------------------------------------------ capture
     def _open_capture(self) -> bool:
@@ -399,7 +409,7 @@ class VideoPipeline:
         if not capture.isOpened():
             capture.release()
             self._status.camera_connected = False
-            self._status.last_error = f"Cannot open camera source {self.source!r}"
+            self._status.last_error = f"Cannot open camera source {self.display_source!r}"
             return False
         if not self.is_file:
             # Keep the driver's queue short: old frames are worse than dropped ones.
@@ -424,10 +434,39 @@ class VideoPipeline:
         fps = self._capture.get(cv2.CAP_PROP_FPS) or 25.0
         return 1.0 / min(max(fps, 1.0), 120.0)
 
+    def _read(self) -> tuple[bool, np.ndarray | None]:
+        """Read one frame; a driver or decoder error counts as a failed read."""
+        assert self._capture is not None
+        try:
+            ok, frame = self._capture.read()
+            if not ok and self.is_file:
+                # End of a video file: start again from the first frame.
+                self._capture.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                ok, frame = self._capture.read()
+        except Exception as exc:  # e.g. out of memory while decoding a 4K frame
+            logger.warning("Camera %s read failed: %s", self.camera_id, exc)
+            self._status.last_error = f"Camera read failed: {type(exc).__name__}"
+            return False, None
+        return bool(ok), frame if ok else None
+
     def _capture_loop(self) -> None:
+        """Run the capture loop; any unexpected error reconnects instead of ending it."""
+        while not self._stop.is_set():
+            try:
+                self._capture_frames()
+            except Exception:
+                logger.exception("Camera %s capture error; reconnecting", self.camera_id)
+                self._status.last_error = "camera capture error (see logs)"
+                self._release_capture()
+                self._status.camera_connected = False
+                self._stop.wait(self.reconnect_seconds)
+        self._release_capture()
+
+    def _capture_frames(self) -> None:
         failures = 0
         next_due = 0.0
         last_read: float | None = None
+        interval = 0.0  # smoothed seconds between frames (robust to one quick catch-up read)
         while not self._stop.is_set():
             if self._capture is None:
                 if not self._open_capture():
@@ -438,13 +477,8 @@ class VideoPipeline:
                     continue
                 next_due = time.monotonic()
 
-            assert self._capture is not None
-            ok, frame = self._capture.read()
-            if not ok and self.is_file and failures == 0:
-                # End of a video file: start again from the first frame.
-                self._capture.set(cv2.CAP_PROP_POS_FRAMES, 0)
-                ok, frame = self._capture.read()
-            if not ok:
+            ok, frame = self._read()
+            if not ok or frame is None:
                 failures += 1
                 if failures >= MAX_CONSECUTIVE_READ_FAILURES:
                     logger.warning(
@@ -461,7 +495,8 @@ class VideoPipeline:
             now = time.monotonic()
             status = self._status
             if last_read is not None:
-                status.capture_fps = _smooth(status.capture_fps, 1.0 / max(now - last_read, 1e-6))
+                interval = _smooth(interval, now - last_read)
+                status.capture_fps = 1.0 / max(interval, 1e-6)
             last_read = now
             status.frames_captured += 1
             with self._latest_cond:
@@ -474,11 +509,9 @@ class VideoPipeline:
             if self.is_file:  # play files in real time, as a camera would deliver them
                 # After a stall, catch up by at most one frame rather than reading a
                 # burst of frames (a file has no backlog to catch up on).
-                interval = self._file_frame_interval()
-                next_due = max(next_due + interval, now - interval)
+                frame_interval = self._file_frame_interval()
+                next_due = max(next_due + frame_interval, now - frame_interval)
                 self._stop.wait(max(0.0, next_due - time.monotonic()))
-
-        self._release_capture()
 
     # ------------------------------------------------------------------ processing
     def _next_frame(self, last_seq: int) -> tuple[int, np.ndarray, float] | None:
@@ -501,6 +534,7 @@ class VideoPipeline:
         while not self._stop.is_set():
             claimed = self._next_frame(last_seq)
             if claimed is None:
+                self._clear_stale_figures()
                 continue
             last_seq, frame, captured_at = claimed
             try:
@@ -511,6 +545,15 @@ class VideoPipeline:
             except Exception:  # keep the worker alive; one bad frame must not stop monitoring
                 logger.exception("Error while processing a frame")
                 self._status.last_error = "frame processing error (see logs)"
+
+    def _clear_stale_figures(self) -> None:
+        """No new frame for a while: the last frame rate and head count no longer hold."""
+        status = self._status
+        last = status.last_frame_at
+        if last is not None and time.monotonic() - last > STALE_SECONDS and status.fps:
+            status.fps = status.capture_fps = 0.0
+            status.people = 0
+            self._frame_interval = 0.0
 
     def _submit(self, event: PolicyEvent) -> None:
         """Record an event in the background, so disk and database never stall the video."""
@@ -529,7 +572,8 @@ class VideoPipeline:
         now = time.monotonic()
         status = self._status
         if status.last_frame_at is not None:
-            status.fps = _smooth(status.fps, 1.0 / max(now - status.last_frame_at, 1e-6))
+            self._frame_interval = _smooth(self._frame_interval, now - status.last_frame_at)
+            status.fps = 1.0 / max(self._frame_interval, 1e-6)
         if captured_at is not None:
             status.latency_ms = _smooth(status.latency_ms, (now - captured_at) * 1000)
         status.last_frame_at = now

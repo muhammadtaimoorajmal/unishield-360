@@ -505,17 +505,16 @@ def _run(pipeline: VideoPipeline, frames: int, start: float = 0.0, step: float =
     return events
 
 
-def test_uniform_event_needs_two_frames_then_respects_the_cooldown(client, app, tmp_path) -> None:
+def test_uniform_event_needs_three_frames_then_respects_the_cooldown(client, app, tmp_path) -> None:
     pipeline = make_pipeline(app, tmp_path, [(100, 100, 200, 300, 0.87, MALE_VIOLATION)])
-    _, first = pipeline.process_frame(blank_frame(), now=0.0)
-    assert first == []  # one frame is never enough to decide
-    _, events = pipeline.process_frame(blank_frame(), now=0.1)
+    assert _run(pipeline, 2) == []  # one or two frames are never enough to decide
+    _, events = pipeline.process_frame(blank_frame(), now=0.2)
     assert [e.type.value for e in events] == ["uniform"]
     assert events[0].details == (
         "Man (track 1) not in uniform (white shirt with black or grey trousers)"
     )
     assert events[0].confidence == pytest.approx(0.87)
-    assert _run(pipeline, 5, start=0.2) == []  # same track inside the cooldown window
+    assert _run(pipeline, 5, start=0.3) == []  # same track inside the cooldown window
     assert [e.type.value for e in _run(pipeline, 1, start=61.0)] == ["uniform"]
 
 
@@ -532,16 +531,16 @@ def test_gender_mixing_event_after_one_second_together(client, app, tmp_path) ->
     pipeline = make_pipeline(
         app, tmp_path, [(180, 100, 280, 300, 0.7, FEMALE), (100, 100, 200, 300, 0.9, MALE_OK)]
     )
-    # Genders are decided on the second frame (0.1 s); from then on they are together.
-    assert _run(pipeline, 11) == []  # up to 1.0 s: not yet a full second
-    annotated, events = pipeline.process_frame(blank_frame(), now=1.1)
+    # Genders are decided on the third frame (0.2 s); from then on they are together.
+    assert _run(pipeline, 12) == []  # up to 1.1 s: not yet a full second
+    annotated, events = pipeline.process_frame(blank_frame(), now=1.2)
     assert [e.type.value for e in events] == ["proximity"]
     assert re.fullmatch(
         r"Man \(track 2\) and woman \(track 1\) within \d+\.\d m for 1 s", events[0].details
     )
     assert events[0].confidence == pytest.approx(0.7)  # the weaker of the two detections
     assert annotated.any()  # overlays were drawn
-    assert _run(pipeline, 5, start=1.2) == []  # reported once
+    assert _run(pipeline, 5, start=1.3) == []  # reported once
 
 
 def test_far_apart_man_and_woman_raise_no_event(client, app, tmp_path) -> None:
@@ -622,7 +621,7 @@ def test_is_video_file(source: int | str, expected: bool) -> None:
 
 def test_record_writes_snapshot_and_row(client, app, db: Session, tmp_path) -> None:
     pipeline = make_pipeline(app, tmp_path, [(100, 100, 200, 300, 0.8123456, MALE_VIOLATION)])
-    events = _run(pipeline, 2)
+    events = _run(pipeline, 3)
     pipeline._record(events[0])
 
     (row,) = db.query(Violation).all()
@@ -650,7 +649,10 @@ def test_pipeline_thread_streams_frames_from_video_source(client, app, tmp_path)
     pipeline.start()
     try:
         chunk = next(pipeline.mjpeg_stream(wait_timeout=2.0))
-        assert chunk.startswith(b"--frame\r\nContent-Type: image/jpeg\r\n\r\n\xff\xd8")
+        head, jpeg = chunk.split(b"\r\n\r\n", 1)
+        assert head.startswith(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ")
+        assert jpeg.startswith(b"\xff\xd8") and jpeg.endswith(b"\r\n")
+        assert int(head.rsplit(b" ", 1)[1]) == len(jpeg) - 2  # the JPEG, without the CRLF
         deadline = time.monotonic() + 5
         while pipeline.status.frames_processed < 5 and time.monotonic() < deadline:
             time.sleep(0.05)
@@ -680,6 +682,82 @@ def _wait_for(condition, timeout: float = 5.0) -> bool:
     while not condition() and time.monotonic() < deadline:
         time.sleep(0.02)
     return condition()
+
+
+class FlakyCapture:
+    """A camera whose driver throws on the first reads (as OpenCV does when out of memory)."""
+
+    opened: list[str] = []
+
+    def __init__(self, source) -> None:
+        FlakyCapture.opened.append(str(source))
+        self.reads = 0
+
+    def isOpened(self) -> bool:
+        return True
+
+    def set(self, *_args) -> bool:
+        return True
+
+    def get(self, *_args) -> float:
+        return 25.0
+
+    def read(self):
+        self.reads += 1
+        if len(FlakyCapture.opened) == 1:  # the first connection always fails
+            raise cv2.error("Insufficient memory")
+        return True, blank_frame()
+
+    def release(self) -> None:
+        pass
+
+
+def test_a_driver_error_reconnects_instead_of_stopping_the_camera(
+    client, app, tmp_path, monkeypatch
+) -> None:
+    FlakyCapture.opened = []
+    monkeypatch.setattr("app.cv.pipeline.cv2.VideoCapture", FlakyCapture)
+    pipeline = make_pipeline(app, tmp_path, [], source="rtsp://viewer:s3cret@10.0.0.5/s1")
+    pipeline.start()
+    try:
+        assert _wait_for(lambda: pipeline.status.frames_captured >= 3)
+        assert len(FlakyCapture.opened) >= 2  # reconnected after the failed reads
+        assert pipeline.status.camera_connected and pipeline.running
+    finally:
+        pipeline.stop()
+
+
+def test_stream_passwords_never_reach_logs_or_errors(
+    client, app, tmp_path, monkeypatch, caplog
+) -> None:
+    class Closed(FlakyCapture):
+        def isOpened(self) -> bool:
+            return False
+
+    monkeypatch.setattr("app.cv.pipeline.cv2.VideoCapture", Closed)
+    pipeline = make_pipeline(app, tmp_path, [], source="rtsp://viewer:s3cret@10.0.0.5/s1?token=abc")
+    assert pipeline.display_source == "rtsp://viewer:***@10.0.0.5/s1?token=***"
+    with caplog.at_level("INFO"):
+        pipeline.start()
+        try:
+            assert _wait_for(lambda: pipeline.status.last_error is not None)
+        finally:
+            pipeline.stop()
+    assert "***" in pipeline.status.last_error
+    assert "s3cret" not in pipeline.status.last_error
+    assert "s3cret" not in caplog.text and "abc" not in caplog.text
+
+
+def test_live_figures_drop_to_zero_when_frames_stop(client, app, tmp_path) -> None:
+    pipeline = make_pipeline(app, tmp_path, [])
+    status = pipeline.status
+    status.fps, status.capture_fps, status.people = 24.0, 25.0, 3
+    status.last_frame_at = time.monotonic() - 10
+    pipeline._clear_stale_figures()
+    assert (status.fps, status.capture_fps, status.people) == (0.0, 0.0, 0)
+    status.fps, status.last_frame_at = 24.0, time.monotonic()
+    pipeline._clear_stale_figures()  # a recent frame: unchanged
+    assert status.fps == 24.0
 
 
 def test_video_file_loops_and_is_played_in_real_time(client, app, tmp_path) -> None:

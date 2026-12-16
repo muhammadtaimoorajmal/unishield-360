@@ -6,6 +6,24 @@ Each `0.N.0` release corresponds to roadmap module *N* (see [`docs/roadmap.md`](
 
 ## [Unreleased]
 
+## [0.11.1] — 2026-12-16 · Calibration on local campus footage
+
+The perception engine was checked on 19 clips filmed on a Pakistani university campus (classrooms, corridors, events) besides 27 public stock clips, all labelled by hand. Mixing was raised in every expected case, and every man out of uniform was caught. The errors found came from men in uniform who were only partly visible, and from people whose gender cannot be told from their appearance. This release fixes both, and makes cameras more robust. Over all 46 clips, 76 of 80 checks pass: no false mixing in 32 clips without it, mixing raised in 10 of 12 couples, and every one of 28 men out of uniform flagged. On the campus footage, men in uniform correctly passed went from 0 of 5 to 3 of 5 with no violation missed ([details](docs/models.md#accuracy)).
+
+### Changed
+
+- **No uniform verdict for people who are only partly visible.** People touching the edge of the frame, or under 240 pixels tall (was 160), are tracked and checked for gender but not judged on uniform, and the uniform needs three clear views of the outfit. These cases caused most false uniform events on campus footage.
+- **Gender is decided more carefully.** At least 3 looks (was 2), a clear average margin (0.015) and three in four looks agreeing. A person who looks ambiguous stays undecided instead of being guessed, so a woman seen from behind is no longer flagged for uniform.
+- **Local dress.** The uniform is now also compared with a white shalwar kameez, a kurta and a long tunic, so these are not mistaken for a shirt and trousers. The bundled prompt embeddings were regenerated.
+- **`UNISHIELD_UNIFORM_THRESHOLD` defaults to 0.01** (was 0.02), the value with the fewest errors on the labelled footage.
+
+### Fixed
+
+- A camera error while reading a frame (for example running out of memory while decoding 4K video) no longer stops the camera for good: the error counts as a failed read and the camera reconnects. The frame rate and head count drop to zero when frames stop, instead of freezing at their last values.
+- Stream passwords (`rtsp://user:password@…`, and `password`, `token` or `key` parameters) are masked as `***` in log lines and camera error messages.
+- Frame rates on the monitoring page no longer spike after a stall: the time between frames is averaged instead of the instantaneous rate.
+- Each MJPEG frame states its length, so browsers draw it as soon as it arrives instead of waiting for the next one.
+
 ## [0.11.0] — 2026-12-16 · Module 11: Perception engine
 
 Gender mixing and uniform detection now work on real-world footage from any camera. Tested on 19 real clips of people walking, the custom model shipped until now raised none of the expected events (0 of 31 checks). The new perception engine raises all of them and no false ones (31 of 31), on an Intel GPU and on a plain CPU alike:
@@ -406,7 +424,8 @@ End to end, the live pipeline on that laptop runs at the camera's full 30 frames
 - Obsolete scripts: a broken seed script, an ad-hoc migration, scratch test scripts and an empty `test.db`.
 - Orphaned bytecode from deleted classifiers and unused `create-next-app` assets.
 
-[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.8.0...v0.9.0

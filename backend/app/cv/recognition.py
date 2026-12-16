@@ -81,6 +81,12 @@ DEFAULT_OUTFIT_ALTERNATIVES: tuple[str, ...] = (
     "white trousers",
     "brown trousers",
     "a suit",
+    # Clothing common on South Asian campuses, so that it is never mistaken for the
+    # uniform (a white kameez is not a white shirt).
+    "a shalwar kameez",
+    "a white shalwar kameez",
+    "a kurta",
+    "a long tunic",
 )
 DEFAULT_TOP_ALTERNATIVES: tuple[str, ...] = (
     "a jacket",
@@ -93,6 +99,9 @@ DEFAULT_TOP_ALTERNATIVES: tuple[str, ...] = (
     "a sweater",
     "a black t-shirt",
     "a scarf",
+    "a long white tunic",
+    "a kurta",
+    "a kameez",
 )
 DEFAULT_BOTTOM_ALTERNATIVES: tuple[str, ...] = (
     "blue jeans",
@@ -101,8 +110,9 @@ DEFAULT_BOTTOM_ALTERNATIVES: tuple[str, ...] = (
     "white trousers",
     "khaki trousers",
     "shorts",
-    "a skirt",
     "red trousers",
+    "loose white shalwar trousers",
+    "a long tunic over loose trousers",
 )
 
 # Share of the person box (from the top) used for the upper- and lower-body crops.
@@ -111,9 +121,17 @@ LOWER_BODY = (0.52, 0.85)
 #: Smallest person height (pixels in the camera frame) worth recognising.
 MIN_CROP_HEIGHT = 96
 #: Smallest person height at which clothing is judged; smaller people are too far
-#: away for a fair uniform decision and stay undecided.
-MIN_UNIFORM_HEIGHT = 160
+#: away for a fair uniform decision and stay undecided. Calibrated on campus phone
+#: footage: below about 240 pixels, light grey trousers and white shirts lose the
+#: detail that tells them apart from other clothing.
+MIN_UNIFORM_HEIGHT = 240
 MIN_PART_HEIGHT = 32
+#: Share of the frame's width or height within which a box counts as touching its
+#: edge (at least 2 pixels). A person cut off by the frame is never judged for
+#: uniform: the missing part may be exactly what decides it.
+EDGE_SHARE = 0.005
+#: Views (whole body, upper body, lower body) a look needs to count as uniform evidence.
+UNIFORM_VIEWS = 3
 
 
 class RecognitionError(RuntimeError):
@@ -139,9 +157,10 @@ class UniformPolicy:
     top_alternatives: tuple[str, ...] = DEFAULT_TOP_ALTERNATIVES
     bottom_alternatives: tuple[str, ...] = DEFAULT_BOTTOM_ALTERNATIVES
     #: Mean similarity margin (uniform minus best alternative) needed to count as
-    #: compliant. Calibrated on walkway footage: compliant men score +0.03 to +0.05,
-    #: men in other clothes score below +0.01.
-    threshold: float = 0.02
+    #: compliant. Calibrated on labelled campus and street footage, where it gave the
+    #: fewest errors: compliant men mostly score above +0.01, men in other clothes
+    #: mostly below it.
+    threshold: float = 0.01
 
     @property
     def outfit_prompts(self) -> tuple[str, ...]:
@@ -324,6 +343,8 @@ class PersonCrops:
     whole: np.ndarray
     upper: np.ndarray | None = None
     lower: np.ndarray | None = None
+    #: Whether the whole person is inside the frame (not cut off at any edge).
+    complete: bool = True
 
 
 def person_crops(
@@ -331,20 +352,21 @@ def person_crops(
 ) -> PersonCrops | None:
     """Cut a person (and the upper and lower body) out of a full-resolution frame.
 
-    The body parts are skipped for people too small to judge clothing, and the lower
-    body when the box is cut off by the bottom of the frame and too short to include
-    the legs.
+    The body parts are skipped for people too small to judge clothing and for people
+    cut off by an edge of the frame, whose clothing is only partly visible.
     """
     height, width = frame.shape[:2]
     x1, y1, x2, y2 = (round(v) for v in box[:4])
+    edge_x, edge_y = max(2, round(width * EDGE_SHARE)), max(2, round(height * EDGE_SHARE))
+    complete = x1 > edge_x and y1 > edge_y and x2 < width - edge_x and y2 < height - edge_y
     pad_x, pad_y = int((x2 - x1) * 0.04), int((y2 - y1) * 0.02)
     x1, y1 = max(0, x1 - pad_x), max(0, y1 - pad_y)
     x2, y2 = min(width, x2 + pad_x), min(height, y2 + pad_y)
     box_h, box_w = y2 - y1, x2 - x1
     if box_h < MIN_CROP_HEIGHT or box_w < 8:
         return None
-    crops = PersonCrops(whole=frame[y1:y2, x1:x2].copy())
-    if not with_parts or box_h < MIN_UNIFORM_HEIGHT:
+    crops = PersonCrops(whole=frame[y1:y2, x1:x2].copy(), complete=complete)
+    if not with_parts or not complete or box_h < MIN_UNIFORM_HEIGHT:
         return crops
 
     def part(share: tuple[float, float]) -> np.ndarray | None:
@@ -352,8 +374,7 @@ def person_crops(
         return frame[top:bottom, x1:x2].copy() if bottom - top >= MIN_PART_HEIGHT else None
 
     crops.upper = part(UPPER_BODY)
-    legs_cut = y2 >= height - 2 and box_h < 2.0 * box_w
-    crops.lower = None if legs_cut else part(LOWER_BODY)
+    crops.lower = part(LOWER_BODY)
     return crops
 
 

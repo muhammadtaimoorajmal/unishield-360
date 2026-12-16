@@ -69,6 +69,7 @@ dataset_images/
 # --- Media captured during development -----------------------
 # Videos of real people used for scenario testing never leave the machine.
 /Testing Videos/
+/Testing Data/
 *.mp4
 *.avi
 *.mov

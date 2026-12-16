@@ -59,7 +59,7 @@ Administrators and security officers watch every camera from one screen, with de
 - **Two languages, done properly.** The complete interface in English and Urdu, with a true right-to-left layout and the Nastaliq typeface, chosen per user.
 - **Runs on the institution's own servers.** One-command installation with Docker, PostgreSQL and automatic HTTPS. Video and evidence never leave the campus.
 - **Smooth live video.** Detection runs on the fastest hardware in the machine, including Intel integrated graphics, and recognising each person happens beside the video, never in its way: 27 frames per second with about 55 ms from camera to screen on an ordinary laptop, with every person checked.
-- **Works on any camera, honestly measured.** Pretrained, openly licensed models need no training on the institution's footage. On 18 hand-labelled real-world clips, every expected event was raised and no false one (31 of 31 checks). A built-in scenario runner lets each institution repeat the test on its own cameras.
+- **Works on any camera, honestly measured.** Pretrained, openly licensed models need no training on the institution's footage. On 46 hand-labelled clips, including phone video from a Pakistani campus, 76 of 80 checks passed: no false gender-mixing event, and every man out of uniform caught. A built-in scenario runner lets each institution repeat the test on its own cameras.
 
 ## Capabilities
 
@@ -251,17 +251,16 @@ UniShield uses pretrained, openly licensed models, so it works on any campus cam
 
 Because the uniform is described in words (`white shirt`, `black trousers`, `grey trousers`), an institution with a different uniform changes two settings instead of retraining a model.
 
-**Accuracy.** Measured with the [scenario runner](docs/scenario-testing.md) on 19 real-world clips of people walking, labelled by hand (three with unclear genders left unscored):
+**Accuracy.** Measured with the [scenario runner](docs/scenario-testing.md) on 46 hand-labelled clips: 27 public stock clips of people walking and 19 phone clips from a Pakistani university campus (classrooms, corridors, events):
 
-| Situation | Clips | Result |
-| --- | ---: | ---: |
-| A man and a woman walking together: mixing, and the man's uniform | 7 | 7 of 7 |
-| A woman alone: nothing raised | 2 | 2 of 2 |
-| A man alone in uniform: nothing raised | 2 | 2 of 2 |
-| A man alone not in uniform: uniform event only | 4 | 4 of 4 |
-| Other scored clips | 3 | 3 of 3 |
+| Check | Result |
+| --- | ---: |
+| A man and a woman together: mixing raised | 10 of 12 |
+| No man and woman together: no mixing raised | 32 of 32 |
+| A man not in uniform: uniform event raised | 28 of 28 |
+| A man in uniform: nothing raised | 6 of 8 |
 
-That is 31 of 31 checks, with the same result on an Intel GPU and on a plain CPU. The small test set shows that the pipeline works; it is not a precise error rate, so each institution should run the scenario runner on its own cameras. Limits are listed in the [model guide](docs/models.md#limitations).
+That is 76 of 80 checks, with the same result on an Intel GPU and on a plain CPU. The misses were a woman seen from behind in a long coat, a crowded group photo, and two men in uniform seated behind desks. The test set shows where the pipeline works and where it fails; it is not a precise error rate, so each institution should run the scenario runner on its own cameras. Limits are listed in the [model guide](docs/models.md#limitations).
 
 **Speed.** On a laptop with an Intel Core i5-1334U:
 
@@ -270,7 +269,7 @@ That is 31 of 31 checks, with the same result on an Intel GPU and on a plain CPU
 | Intel Iris Xe graphics (OpenVINO) | 13.9 ms | 36–41 ms | 27 fps, 55 ms camera to screen |
 | CPU (ONNX Runtime) | 21.7 ms | about 77 ms | 19 fps in Docker, 79 ms |
 
-A custom YOLOv8n detector trained on policy classes is still supported (`UNISHIELD_DETECTOR=custom`) for institutions that train their own; the [evaluation guide](docs/model-evaluation.md) covers that path. The model shipped with earlier versions scored 0 of 31 on the same clips, which is why the default changed.
+A custom YOLOv8n detector trained on policy classes is still supported (`UNISHIELD_DETECTOR=custom`) for institutions that train their own; the [evaluation guide](docs/model-evaluation.md) covers that path. The model shipped with earlier versions scored 0 of 31 on the stock clips where the perception engine scored 31 of 31, which is why the default changed.
 
 ## Documentation
 
