@@ -22,7 +22,7 @@ Every page is behind sign-in, and the navigation shows only what the signed-in r
 | --- | --- | --- | --- |
 | `/login` | Sign in | Everyone | `/api/v1/auth/*` |
 | `/` | Dashboard. Monitoring roles: today's gender-mixing and uniform alerts, events awaiting review, latest events, system health. Faculty: their courses. Students: attendance and eligibility per course | All | `/api/v1/violations/summary`, `/api/v1/violations`, `/health/ready`, attendance endpoints |
-| `/cameras` | Live monitoring: annotated camera feed with reconnect and full screen, pipeline status, active policies | Owner, admin, security | `/api/v1/video_feed` |
+| `/cameras` | Live monitoring: every camera with its live state, the chosen camera's annotated feed with reconnect and full screen, its performance, active policies; administrators add, edit, switch on and remove cameras | Owner, admin, security (editing: owner, admin) | `/api/v1/cameras` |
 | `/violations` | Review queue: filter by status and policy, view evidence, confirm, dismiss or reopen (with undo) | Owner, admin, security | `/api/v1/violations`, `/api/v1/media/*` |
 | `/attendance` | Courses, weekly timetables, class registers, rosters and exam eligibility. `?course=ID` opens a course | Owner, admin, faculty | `/api/v1/attendance_module/*` |
 | `/students` | Student directory with a per-course attendance summary | Owner, admin, faculty | `/api/v1/attendance_module/*` |

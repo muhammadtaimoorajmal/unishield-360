@@ -214,7 +214,7 @@ How to read the numbers:
 
 - **Total per frame** decides the frame rate of one camera. Above 33 ms, a 30 fps camera's frames are skipped (never queued), so the picture stays current but updates less often.
 - **FP16** is opt-in (`UNISHIELD_INFERENCE_PRECISION=f16`): on this model it moves some boxes by a few pixels compared with the trained network. Check accuracy with `evaluate --precision f16` before using it.
-- One machine serves several cameras by sharing the detector; per-camera workers arrive in Module 12.
+- One machine serves several cameras: each camera has its own pipeline and they share one detector (since v0.12.0), so its capacity is shared too. Two cameras each get roughly half the frame rate one camera would.
 
 ## Privacy and consent
 

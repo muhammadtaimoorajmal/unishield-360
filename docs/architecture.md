@@ -2,17 +2,18 @@
 
 This document describes the system **as it is today** and the **target architecture** the rebuild is moving towards. It is updated as modules land.
 
-## Current architecture (v0.11.0)
+## Current architecture (v0.12.0)
 
 ```mermaid
 flowchart TB
-    CAM["Camera source<br/>webcam index · stream URL · video file"] --> CAPT
+    CAM["Cameras<br/>webcams · RTSP/HTTP streams · video files"] --> CAPT
 
     subgraph API["FastAPI process (backend/app)"]
         MW["Middleware<br/>CORS · request ID · access log · 500 handler · security headers"]
         AUTH["Auth & RBAC<br/>app/api/deps.py · JWT + refresh rotation · owner > admin"]
         MEDIA["/api/v1/media (admin, security)"]
-        CAPT["Capture thread<br/>newest frame only, stale frames skipped"]
+        CM["CameraManager<br/>app/cv/manager.py · one pipeline per enabled camera,<br/>shared detector and recogniser"]
+        CAPT["Capture thread (per camera)<br/>newest frame only, stale frames skipped"]
         VP["Processing thread<br/>app/cv/pipeline.py"]
         REC["Evidence writer thread"]
         DET["YoloxPersonDetector<br/>app/cv/person_detector.py<br/>(or the custom policy-class detector)"]
@@ -24,7 +25,9 @@ flowchart TB
         REST["REST routes<br/>app/api/routes/*"]
         SVC["Services<br/>auth · access rules · audit trail · timetable · eligibility"]
         HEALTH["/health/live · /health/ready"]
-        MJPEG["/api/v1/video_feed (MJPEG)<br/>/api/v1/video_feed/status"]
+        MJPEG["/api/v1/cameras/{id}/stream (MJPEG)<br/>/api/v1/cameras/{id}/status"]
+        CM --> CAPT
+        REST -->|add · edit · remove| CM
         CAPT --> VP --> DET --> TRK --> PROX
         TRK --> RW --> EVB --> PROX
         DET --> ENG
@@ -47,7 +50,7 @@ flowchart TB
     subgraph WEB["Next.js frontend"]
         P0[Sign-in · session gate · role-aware navigation · English / Urdu]
         P1[Dashboard — event summary, latest events, health]
-        P2[Live monitoring — MJPEG with reconnect, live frame rate and delay]
+        P2[Live monitoring — camera list and editor, MJPEG with reconnect, live frame rate and delay]
         P3[Review queue — filters, evidence, undo]
         P4[Attendance — courses, registers, eligibility]
         P5[Students · Users & access · My account]
@@ -67,14 +70,14 @@ flowchart TB
 
 | Package | Responsibility |
 | --- | --- |
-| `app/main.py` | `create_app(settings)` application factory. The lifespan applies pending migrations (backing up an existing SQLite file first), ensures the media folder exists, starts the video pipeline (when `UNISHIELD_CAMERA_ENABLED`) and stops it and disposes the engine on shutdown. Engine, session factory, settings and pipeline live on `app.state`, so tests can build isolated apps |
+| `app/main.py` | `create_app(settings)` application factory. The lifespan applies pending migrations (backing up an existing SQLite file first), ensures the media folder exists, creates the camera manager, registers the configured camera on a fresh install and opens every enabled camera (when `UNISHIELD_CAMERA_ENABLED`), and stops them and disposes the engine on shutdown. Engine, session factory, settings and the camera manager live on `app.state`, so tests can build isolated apps |
 | `app/core/` | `config.py` typed settings (`UNISHIELD_*` variables, `backend/.env`); `logging.py` text or JSON logs with request IDs; `middleware.py` request-ID, access-log and security-header middleware (unhandled exceptions become 500 responses); `errors.py` uniform error body `{detail, code, request_id}`; `security.py` Argon2id hashing, password policy and the JWT token service; `ratelimit.py` the sign-in failure limiter; `i18n.py` Urdu translations of error and validation messages, chosen by `Accept-Language` |
 | `app/db/` | Declarative base with a constraint naming convention, `UTCDateTime` and enum column types, engine and session factory (SQLite: foreign keys on, WAL, transactional DDL), `get_db`, the Alembic migrations and runner (`migrate.py`), the synthetic demo seed, and the `python -m app.db` CLI. See [database.md](database.md) |
-| `app/models/` | `User`, `RefreshToken`, `AuditEvent`, `Course`, `Enrollment`, `ClassSession`, `AttendanceRecord`, `Violation`, plus `StrEnum` value sets. Enums, uniqueness, ranges and cascades are enforced by the database |
+| `app/models/` | `User`, `RefreshToken`, `AuditEvent`, `Camera`, `Course`, `Enrollment`, `ClassSession`, `AttendanceRecord`, `Violation`, plus `StrEnum` value sets. Enums, uniqueness, ranges and cascades are enforced by the database |
 | `app/schemas/` | Pydantic request and response models, grouped by domain |
-| `app/services/` | `auth.py` (credential checks, session issue, refresh rotation with reuse detection, revocation, signed-in devices), `access.py` (who may manage which accounts and grant which roles), `audit.py` (the audit trail), `timetable.py` (session generation, enrollment coverage, attendance rows) and `eligibility.py` (percentages and bands) — pure logic, unit-tested without HTTP |
-| `app/cv/` | **General perception (default):** `catalog.py` the downloadable model files; `person_detector.py` YOLOX pre-processing, grid decoding and NMS for the COCO person class; `tokenizer.py` a dependency-free SigLIP tokeniser; `recognition.py` the uniform policy in words, the bundled prompt embeddings (`data/prompt_bank.npz`), the SigLIP image engine (OpenVINO FP16 on Intel GPUs, ONNX Runtime INT8 on CPUs), person crops and the background `RecognitionWorker`; `evidence.py` per-person evidence windows, decisions and scheduling priority; `factory.py` builds the detector, recogniser and pipeline from settings and lists missing model files; `scenarios.py` and `__main__.py` the scenario runner (`python -m app.cv`). **Shared:** `tracker.py` ByteTrack (Kalman filter, two-stage association); `proximity.py` the camera model (distance in metres from field of view and body height) and the gender-mixing rule with minimum duration. **Custom detector:** `model_info.py` reads class names and export details from the ONNX file's metadata; `taxonomy.py` maps class names to the three policy roles (`male_compliant`, `male_violation`, `female`) and ignores every other class; `inference.py` the inference engines (ONNX Runtime, OpenVINO, OpenCV), automatic choice of the fastest and fallback when a configured one cannot start; `detector.py` training-identical letterbox, a warm-up run that checks the model's output at start-up, vectorised decoding restricted to policy classes, and NMS, with per-stage timings; `pipeline.py` the capture, processing and evidence threads, aspect-preserving resizing, overlays with each person's status, event recording, MJPEG frame sharing and live performance figures. The ML tooling in `ml/` (evaluation, datasets, training) reuses this detector, see [model-evaluation.md](model-evaluation.md) |
-| `app/api/` | `deps.py` authentication (bearer or cookie + CSRF) and `require_roles`. Routes: `health`, `auth`, `users` (and the `/api/v1/audit` access log), `media`, `violations`, `attendance` (and the legacy `/api/v1/attendance/{id}` route), `stream` (MJPEG and the WebSocket placeholder) |
+| `app/services/` | `auth.py` (credential checks, session issue, refresh rotation with reuse detection, revocation, signed-in devices), `access.py` (who may manage which accounts and grant which roles), `audit.py` (the audit trail), `cameras.py` (source kinds, password masking, keys and the first-start camera), `timetable.py` (session generation, enrollment coverage, attendance rows) and `eligibility.py` (percentages and bands) — pure logic, unit-tested without HTTP |
+| `app/cv/` | **Cameras:** `manager.py` keeps one running pipeline per enabled camera, starting, restarting or stopping only the camera that changed, with the detector and recogniser loaded once and shared under locks. **General perception (default):** `catalog.py` the downloadable model files; `person_detector.py` YOLOX pre-processing, grid decoding and NMS for the COCO person class; `tokenizer.py` a dependency-free SigLIP tokeniser; `recognition.py` the uniform policy in words, the bundled prompt embeddings (`data/prompt_bank.npz`), the SigLIP image engine (OpenVINO FP16 on Intel GPUs, ONNX Runtime INT8 on CPUs), person crops and the background `RecognitionWorker`; `evidence.py` per-person evidence windows, decisions and scheduling priority; `factory.py` builds the detector, recogniser and pipeline from settings and lists missing model files; `scenarios.py` and `__main__.py` the scenario runner (`python -m app.cv`). **Shared:** `tracker.py` ByteTrack (Kalman filter, two-stage association); `proximity.py` the camera model (distance in metres from field of view and body height) and the gender-mixing rule with minimum duration. **Custom detector:** `model_info.py` reads class names and export details from the ONNX file's metadata; `taxonomy.py` maps class names to the three policy roles (`male_compliant`, `male_violation`, `female`) and ignores every other class; `inference.py` the inference engines (ONNX Runtime, OpenVINO, OpenCV), automatic choice of the fastest and fallback when a configured one cannot start; `detector.py` training-identical letterbox, a warm-up run that checks the model's output at start-up, vectorised decoding restricted to policy classes, and NMS, with per-stage timings; `pipeline.py` the capture, processing and evidence threads, aspect-preserving resizing, overlays with each person's status, event recording, MJPEG frame sharing and live performance figures. The ML tooling in `ml/` (evaluation, datasets, training) reuses this detector, see [model-evaluation.md](model-evaluation.md) |
+| `app/api/` | `deps.py` authentication (bearer or cookie + CSRF) and `require_roles`. Routes: `health`, `auth`, `users` (and the `/api/v1/audit` access log), `media`, `violations`, `attendance` (and the legacy `/api/v1/attendance/{id}` route), `cameras` (the camera registry, each camera's stream and live status), `stream` (the default camera's stream and the WebSocket placeholder) |
 
 ### Request lifecycle
 
@@ -87,10 +90,11 @@ flowchart TB
 
 ### Video pipeline lifecycle
 
+- Each enabled camera has its own pipeline, managed by `CameraManager`. Adding, editing or switching off a camera through the API starts, restarts or stops only that camera; a camera that fails to start never keeps the others off.
 - The camera is opened **inside the capture thread** after the server has started. If it cannot be opened, or 30 consecutive reads fail, the thread waits `UNISHIELD_CAMERA_RECONNECT_SECONDS` and tries again; the API stays available throughout. Live cameras are asked for a one-frame driver buffer and, for local webcams, the processing resolution.
 - The capture thread keeps only the newest frame. The processing thread always takes the newest one; a frame replaced before it was taken is counted as skipped. The video on screen is therefore at most one processing step behind the camera, whatever the camera's speed. A video file used as a source plays at its own frame rate and loops.
 - Events are handed to a single evidence-writer thread, so writing a snapshot and a database row never pauses the video. Stopping the pipeline waits for events already raised.
-- The pipeline measures the published and captured frame rates, detection time and the delay from camera to published frame, served at `GET /api/v1/video_feed/status` and summarised in `/health/ready`.
+- The pipeline measures the published and captured frame rates, detection time and the delay from camera to published frame, served at `GET /api/v1/cameras/{id}/status` and summarised across cameras in `/health/ready` ("2 of 3 cameras live").
 - Each processed frame is JPEG-encoded once and published through a condition variable. Every MJPEG viewer waits for the next new frame instead of polling.
 - Person recognition never blocks the processing thread. Each frame, up to `UNISHIELD_RECOGNITIONS_PER_FRAME` people are queued for the recognition worker, most urgent first (new, then undecided, then due for a re-check); the queue holds at most four jobs and one per person, so it can never fall behind. Crops are cut from the full-resolution frame.
 - Events are rate-limited per track and type by `UNISHIELD_VIOLATION_COOLDOWN_SECONDS`. Snapshots are written after all overlays are drawn, with collision-free file names.
@@ -112,7 +116,7 @@ The backend and the web app are shipped as container images and run behind a Cad
 ### Known structural limitations
 
 - The CV pipeline and the attendance system share no data. Violations are not linked to students.
-- The video pipeline still runs inside the API process, with a single camera (separate workers in Module 12).
+- The camera pipelines run inside the API process as threads. One machine serves several cameras; very large installations would need separate video worker processes.
 - The WebSocket endpoint is an echo placeholder. The frontend polls instead (Module 16).
 
 The full list is in [`project-audit.md`](project-audit.md).

@@ -3,6 +3,7 @@
 from app.models.academic import AttendanceRecord, ClassSession, Course, Enrollment
 from app.models.audit import AuditAction, AuditEvent
 from app.models.auth import RefreshToken
+from app.models.camera import Camera
 from app.models.enums import (
     AttendanceStatus,
     CourseType,
@@ -24,6 +25,7 @@ __all__ = [
     "AttendanceStatus",
     "AuditAction",
     "AuditEvent",
+    "Camera",
     "ClassSession",
     "Course",
     "CourseType",

@@ -70,6 +70,9 @@ URDU: dict[str, str] = {
     "end_time must be later than start_time": "اختتام کا وقت آغاز کے وقت کے بعد ہونا چاہیے۔",
     # Cameras and files
     "Camera pipeline is not running": "کیمرا نظام اس وقت نہیں چل رہا۔",
+    "Camera not found": "کیمرا نہیں ملا۔",
+    "A camera with this key already exists": "اس شناخت کا کیمرا پہلے سے موجود ہے۔",
+    "Camera is not running": "یہ کیمرا اس وقت نہیں چل رہا۔",
     # Generic
     "The request conflicts with existing data (duplicate or invalid reference)": (
         "یہ درخواست موجودہ ڈیٹا سے متصادم ہے (دہرا اندراج یا غلط حوالہ)۔"

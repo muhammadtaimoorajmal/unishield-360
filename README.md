@@ -36,7 +36,7 @@ Campus compliance, monitoring and attendance intelligence.<br/>
 ---
 
 > [!NOTE]
-> **Pre-release, version 0.11.** The platform core (accounts and roles, access governance, English and Urdu, the review queue, attendance and eligibility, containerised deployment) and live gender-mixing and uniform detection on any camera work today. Camera management, real-time alerts, the control room and face attendance are being completed module by module towards **v1.0**. Every capability's status is stated in the [table below](#capabilities) and in the [roadmap](docs/roadmap.md).
+> **Pre-release, version 0.12.** The platform core (accounts and roles, access governance, English and Urdu, the review queue, attendance and eligibility, containerised deployment), live gender-mixing and uniform detection on any camera, and management of any number of cameras work today. Real-time alerts, the control room and face attendance are being completed module by module towards **v1.0**. Every capability's status is stated in the [table below](#capabilities) and in the [roadmap](docs/roadmap.md).
 
 ## Why UniShield 360
 
@@ -68,6 +68,7 @@ Administrators and security officers watch every camera from one screen, with de
 | **Gender-mixing monitoring** | A man and a woman within 5 m for at least 1 second, including walking together; one event per pair, with both people in the snapshot, sent to the security review queue | 🟢 v0.11.0, distance in metres from the lens and body height. Per-camera calibration and zones: Module 13 |
 | **Uniform compliance (men only)** | Men not in a white shirt with grey or black trousers flagged with snapshot evidence, after several looks agree; women never evaluated; the uniform is described in words and can be changed without retraining | 🟢 v0.11.0. Uniform settings in the web app: Module 14 |
 | **Perception engine** | YOLOX person detection, ByteTrack tracking, SigLIP gender and uniform recognition on a background thread; any camera, portrait or landscape, up to 4K ([models](docs/models.md)) | 🟢 v0.11.0 |
+| **Camera management** | Webcams, network cameras (RTSP/HTTP) and video files added, edited and switched on or off in the web app; one pipeline per camera with shared models, automatic reconnection, live state and frame rate per camera; stream passwords never shown or logged | 🟢 v0.12.0 |
 | **Scenario testing** | Play labelled clips through the live pipeline and score every expected event; JSON reports and event snapshots ([guide](docs/scenario-testing.md)) | 🟢 v0.11.0 |
 | **Fast inference engine** | ONNX Runtime by default, Intel OpenVINO for Intel GPUs and NPUs, CUDA and DirectML when installed, OpenCV as the fallback; chosen automatically. Newest-frame capture, background evidence writing, and live frame rate, delay and detection time on the monitoring page | 🟢 v0.10.0 ([benchmarks](docs/model-evaluation.md#speed)) |
 | **Custom detector tooling** | For institutions that train their own policy-class detector: leakage-safe test sets, per-class accuracy with confidence intervals, reproducible training and export | 🟢 v0.9.0 ([guide](docs/model-evaluation.md)) |
@@ -79,7 +80,7 @@ Administrators and security officers watch every camera from one screen, with de
 | **Access governance** | Owner-only administrator rights, access log of every sign-in and account change, signed-in devices with remote sign-out, per-user activity | 🟢 v0.7.0 |
 | **English and Urdu** | Interface and API messages in both languages; right-to-left layout, Nastaliq typeface, local dates and numbers; language kept per account ([details](docs/i18n.md)) | 🟢 v0.8.0 |
 | **Real-time alerts** | Authenticated WebSocket push, on-screen and audible alerts | ⚪ Module 16 |
-| **Control room** | Live multi-camera grid with overlays, alert feed, full-screen camera view | ⚪ Module 17 (single live camera works today) |
+| **Control room** | Live multi-camera grid with overlays, alert feed, full-screen camera view | ⚪ Module 17 (each camera can be watched on the monitoring page today) |
 | **Web app** | Role-aware dashboard, live monitoring, review queue, attendance workspace, directories, account settings; light and dark themes; built for desktop browsers ([frontend](frontend/README.md)) | 🟢 v0.6.0 |
 | **Deployment** | Signed multi-architecture images on GitHub Packages; Compose stack with PostgreSQL and an HTTPS reverse proxy ([guide](docs/deployment.md)) | 🟢 v0.5.0 |
 
@@ -154,7 +155,7 @@ flowchart LR
     UI <-->|video| STREAM
 ```
 
-1. A capture thread reads the camera continuously and keeps only the newest frame, so slow processing never builds a backlog of old video.
+1. Each camera has its own capture thread, which reads it continuously and keeps only the newest frame, so slow processing never builds a backlog of old video and one camera never holds up another.
 2. The frame is scaled to the processing size without changing its shape, and **YOLOX** finds every person in it, on the fastest engine available (an Intel GPU through OpenVINO, ONNX Runtime on the CPU, or CUDA/DirectML).
 3. **ByteTrack** follows each person from frame to frame with a stable id, even through short occlusions.
 4. A background thread crops each person from the full-resolution frame and asks **SigLIP** whether they look like a man or a woman and, for men, whether they wear the uniform. Each person's last eight looks are combined, so one bad frame never flips a decision, and the video never waits.
@@ -192,7 +193,7 @@ Open **<http://localhost:8080>**. For a demonstration with sample data, run `doc
 
 ### Option B · From source (development, laptop webcam)
 
-**Prerequisites:** Python 3.12+ (developed on 3.13), Node.js 20+ and npm. A webcam is optional; set `UNISHIELD_CAMERA_ENABLED=false` to run without one.
+**Prerequisites:** Python 3.12+ (developed on 3.13), Node.js 20+ and npm. The laptop webcam is registered as the first camera on first start; more cameras are added on the monitoring page. Set `UNISHIELD_CAMERA_ENABLED=false` to run without opening any camera.
 
 ```bash
 git clone https://github.com/muhammadtaimoorajmal/unishield-360.git
@@ -312,7 +313,7 @@ UniShield 360 is delivered in **30 modules across six phases**. Every module is 
 | --- | --- | --- | --- |
 | 1 · Foundation | 1–6 | Repository, backend architecture, database and migrations, authentication, CI/CD and Docker, design system | ✅ Complete |
 | 2 · Platform | 7–8 | Platform owner and access governance, English and Urdu | ✅ Complete |
-| 3 · Vision control room | 9–17 | Class taxonomy and evaluation, inference engines, perception engine, camera workers, gender-mixing and uniform engines, evidence, real-time alerts, control room | 🔄 In progress (Modules 9–11 ✅) |
+| 3 · Vision control room | 9–17 | Class taxonomy and evaluation, inference engines, perception engine, camera workers, gender-mixing and uniform engines, evidence, real-time alerts, control room | 🔄 In progress (Modules 9–12 ✅) |
 | 4 · Face attendance | 18–20 | Consent-based enrollment, recognition engine, automated attendance with review | ⏳ |
 | 5 · Academic core | 21–25 | Semesters and timetables, people and enrollment, attendance marking, eligibility, reports and student portal | ⏳ |
 | 6 · Ship | 26–30 | Analytics, data governance, end-to-end testing, hardening, v1.0.0 | ⏳ |

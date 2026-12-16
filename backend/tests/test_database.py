@@ -268,8 +268,23 @@ def test_new_database_file_is_not_backed_up(tmp_path: Path) -> None:
         "VALUES (999, 999, 'both', '2026-01-01')",
         "INSERT INTO violations (timestamp, type, camera_id, confidence_score, status) "
         "VALUES ('2026-01-01', 'uniform', 'cam', 1.5, 'pending')",
+        "INSERT INTO cameras (key, name, source, enabled, mirror, hfov_deg, created_at, "
+        "updated_at) VALUES ('gate', 'Gate', '0', 1, 0, 5, '2026-01-01', '2026-01-01')",
+        "INSERT INTO cameras (key, name, source, enabled, mirror, hfov_deg, created_at, "
+        "updated_at) VALUES ('', 'Gate', '0', 1, 0, 70, '2026-01-01', '2026-01-01')",
+        "INSERT INTO audit_events (action, created_at) VALUES ('camera_exploded', '2026-01-01')",
     ],
-    ids=["role", "gender", "name-null", "semester-weeks", "foreign-key", "confidence"],
+    ids=[
+        "role",
+        "gender",
+        "name-null",
+        "semester-weeks",
+        "foreign-key",
+        "confidence",
+        "camera-hfov",
+        "camera-key",
+        "audit-action",
+    ],
 )
 def test_database_rejects_invalid_rows(migrated_engine: Engine, sql: str) -> None:
     with pytest.raises(IntegrityError), migrated_engine.begin() as connection:

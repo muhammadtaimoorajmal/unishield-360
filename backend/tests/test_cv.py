@@ -4,6 +4,7 @@ import re
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -820,11 +821,11 @@ def test_live_status_reports_pipeline_metrics(client, app, tmp_path) -> None:
     status.inference_ms, status.latency_ms = 14.26, 38.81
     status.frames_processed, status.frames_dropped = 1200, 7
     status.camera_connected = status.running = True
-    app.state.pipeline = pipeline
+    app.state.cameras = SimpleNamespace(enabled=True, primary=lambda: pipeline)
     try:
         body = client.get("/api/v1/video_feed/status").json()
     finally:
-        app.state.pipeline = None
+        app.state.cameras = None
     assert body == {
         "enabled": True,
         "running": True,

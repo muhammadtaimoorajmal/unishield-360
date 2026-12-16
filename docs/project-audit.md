@@ -94,7 +94,7 @@ Further pipeline findings:
 | A-06 | High | `POST /users` always fails | ✅ Module 2 |
 | A-07 | High | Unverified training metrics / possible leakage | ✅ Module 11: confirmed on real footage. The custom model scored 0 of 31 scenario checks (A-26); the default detector was replaced by pretrained models that score 31 of 31. The evaluation tools from Module 9 remain for custom models |
 | A-08 | High | Dataset and training configuration missing from repository | 🟡 Module 9: reproducible training recipe and `train` / `export` commands. The original run-17 dataset stays off-repository (personal data) |
-| A-09 | High | Camera opened at import time, no reconnection, MJPEG busy loop | ✅ Module 2 (multi-camera management in Module 12) |
+| A-09 | High | Camera opened at import time, no reconnection, MJPEG busy loop | ✅ Module 2; several cameras managed in the web app, Module 12 |
 | A-10 | High | Reviewed violations reappear; filter does nothing | ✅ Module 6: the API filters by status and policy, and the review queue shows pending, confirmed and dismissed events separately |
 | A-11 | Medium | Working-directory-dependent paths, no configuration | ✅ Module 2 |
 | A-12 | Medium | No migrations; enums and uniqueness not enforced | ✅ Module 3 |

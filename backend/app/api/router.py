@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter
 
-from app.api.routes import attendance, auth, health, media, stream, users, violations
+from app.api.routes import attendance, auth, cameras, health, media, stream, users, violations
 
 api_router = APIRouter()
 api_router.include_router(health.router)
@@ -13,4 +13,5 @@ api_router.include_router(violations.router)
 api_router.include_router(attendance.router)
 api_router.include_router(attendance.legacy_router)
 api_router.include_router(stream.router)
+api_router.include_router(cameras.router)
 api_router.include_router(media.router)

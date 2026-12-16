@@ -13,6 +13,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.exc import SQLAlchemyError
 
 from app import __version__
 from app import models as _models  # noqa: F401  (registers every table on Base.metadata)
@@ -37,7 +38,8 @@ UniShield 360 API: smart campus compliance monitoring, attendance and exam eligi
 * **Users** and **Audit**: account administration and the trail of access changes.
 * **Attendance**: courses, timetable generation, enrollment, marking, eligibility.
 * **Violations**: policy events from the computer-vision pipeline, with human review.
-* **Live video**: annotated MJPEG stream from the monitoring camera.
+* **Cameras**: register campus cameras (webcams, RTSP/HTTP streams, video files).
+* **Live video**: annotated MJPEG stream and live performance of each camera.
 * **Media**: evidence snapshots, served only to signed-in monitoring staff.
 * **Health**: liveness and readiness probes.
 """
@@ -55,24 +57,39 @@ OPENAPI_TAGS = [
         "description": "Accounts and roles. Only owners can manage administrator accounts.",
     },
     {"name": "Audit", "description": "Who signed in and who changed which account, when."},
+    {
+        "name": "Cameras",
+        "description": "Campus cameras: monitoring staff can view, administrators manage.",
+    },
     {"name": "Live video", "description": "Annotated camera stream and live alerts."},
     {"name": "Media", "description": "Evidence snapshots (authenticated)."},
 ]
 
 
-def _start_pipeline(application: FastAPI, settings: Settings) -> None:
+def _start_cameras(application: FastAPI, settings: Settings) -> None:
+    """Open every enabled camera; on a fresh install, register the configured one."""
     # Imported lazily so the API can start without the CV stack in tests.
-    from app.cv.factory import build_pipeline, build_recognizer_or_none, missing_model_files
+    from app.cv.manager import CameraConfig, CameraManager
+    from app.services.cameras import bootstrap_camera, list_cameras
 
-    for path in missing_model_files(settings):
-        logger.error("Model file missing: %s (run: python scripts/download_models.py)", path)
-    pipeline = build_pipeline(
-        settings,
-        application.state.session_factory,
-        recognizer=build_recognizer_or_none(settings),
-    )
-    pipeline.start()
-    application.state.pipeline = pipeline
+    session_factory = application.state.session_factory
+    manager = CameraManager(settings, session_factory, enabled=settings.camera_enabled)
+    application.state.cameras = manager
+    try:
+        with session_factory() as db:
+            if settings.camera_enabled and bootstrap_camera(db, settings) is not None:
+                logger.info(
+                    "Registered camera %r from UNISHIELD_CAMERA_* settings", settings.camera_id
+                )
+            configs = [CameraConfig.of(camera) for camera in list_cameras(db)]
+    except SQLAlchemyError:
+        logger.exception("Cameras not started: the camera registry is unavailable")
+        return
+    if not settings.camera_enabled:
+        logger.info("Cameras disabled (UNISHIELD_CAMERA_ENABLED=false)")
+        return
+    manager.sync(configs)
+    logger.info("%d of %d cameras enabled", sum(c.enabled for c in configs), len(configs))
 
 
 def _prepare_database(application: FastAPI, settings: Settings) -> None:
@@ -100,16 +117,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         logger.info("Starting %s v%s (%s)", settings.app_name, __version__, settings.environment)
         _prepare_database(application, settings)
         settings.violations_dir.mkdir(parents=True, exist_ok=True)
-        if settings.camera_enabled:
-            _start_pipeline(application, settings)
-        else:
-            logger.info("Camera pipeline disabled (UNISHIELD_CAMERA_ENABLED=false)")
+        _start_cameras(application, settings)
         try:
             yield
         finally:
-            pipeline = getattr(application.state, "pipeline", None)
-            if pipeline is not None:
-                pipeline.stop()
+            cameras = getattr(application.state, "cameras", None)
+            if cameras is not None:
+                cameras.stop_all()
             application.state.engine.dispose()
             logger.info("Shutdown complete")
 
@@ -127,7 +141,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.state.settings = settings
     application.state.engine = engine
     application.state.session_factory = build_session_factory(engine)
-    application.state.pipeline = None
+    application.state.cameras = None
     application.state.tokens = TokenService.from_settings(settings)
     application.state.login_limiter = FailureLimiter(
         settings.login_max_attempts, settings.login_window_seconds

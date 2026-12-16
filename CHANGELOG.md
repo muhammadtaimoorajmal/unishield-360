@@ -6,6 +6,27 @@ Each `0.N.0` release corresponds to roadmap module *N* (see [`docs/roadmap.md`](
 
 ## [Unreleased]
 
+## [0.12.0] — 2026-12-16 · Module 12: Camera management
+
+UniShield now watches any number of cameras. Administrators add webcams, network cameras and video files on the monitoring page, and each one runs on its own without restarting the server.
+
+### Added
+
+- **Camera registry** (`cameras` table, migration `0006`). Each camera has a name, an optional location, a short key used on events and evidence (made from the name when not given), a source (webcam number, RTSP/HTTP stream URL or video file), a lens field of view, and mirror and on/off switches.
+- **One pipeline per camera** (`app/cv/manager.py`). Every enabled camera has its own capture, processing and evidence threads, so a slow or unreachable camera never holds up the others. The detector and recogniser are loaded once and shared under locks. Adding, editing or switching a camera starts, restarts or stops only that camera; renaming it restarts nothing.
+- **Camera API.** `GET`/`POST /api/v1/cameras` and `GET`/`PATCH`/`DELETE /api/v1/cameras/{id}`, plus `GET /api/v1/cameras/{id}/stream` (MJPEG) and `/status` (live performance). Administrators and the owner manage cameras; security officers can view them. Every change is written to the audit log (*Camera added*, *Camera edited*, *Camera removed*).
+- **Stream passwords stay on the server.** Passwords in stream URLs, and `password`, `token` or `key` query parameters, are returned and audited as `***`. Sending the masked URL back keeps the stored password, so an address can be edited without retyping it.
+- **Live state per camera:** live, connecting, offline (with the reason), stopped or off, with frame rate, delay and people in view.
+- **Monitoring page:** a list of every camera with its live state, a click to watch any of them, and an editor for administrators (name, location, source type, field of view, mirror, on/off) with remove and turn-on actions. In English and Urdu.
+- The access log describes camera changes field by field.
+
+### Changed
+
+- On first start, when no camera is registered, the camera from `UNISHIELD_CAMERA_ID`, `_SOURCE`, `_MIRROR` and `_HFOV_DEG` is registered (the laptop webcam by default), so new and existing installations keep working. An empty source registers none; the Docker Compose stack now leaves it empty, and cameras are added on the monitoring page.
+- `/api/v1/video_feed` and `/api/v1/video_feed/status` follow the default camera (the first one running).
+- `/health/ready` summarises every camera, for example "2 of 3 cameras live (offline: hall)", and is `degraded` while some are offline.
+- `UNISHIELD_CAMERA_ENABLED=false` keeps every camera closed, while cameras can still be managed.
+
 ## [0.11.1] — 2026-12-16 · Calibration on local campus footage
 
 The perception engine was checked on 19 clips filmed on a Pakistani university campus (classrooms, corridors, events) besides 27 public stock clips, all labelled by hand. Mixing was raised in every expected case, and every man out of uniform was caught. The errors found came from men in uniform who were only partly visible, and from people whose gender cannot be told from their appearance. This release fixes both, and makes cameras more robust. Over all 46 clips, 76 of 80 checks pass: no false mixing in 32 clips without it, mixing raised in 10 of 12 couples, and every one of 28 men out of uniform flagged. On the campus footage, men in uniform correctly passed went from 0 of 5 to 3 of 5 with no violation missed ([details](docs/models.md#accuracy)).
@@ -424,7 +445,8 @@ End to end, the live pipeline on that laptop runs at the camera's full 30 frames
 - Obsolete scripts: a broken seed script, an ad-hoc migration, scratch test scripts and an empty `test.db`.
 - Orphaned bytecode from deleted classifiers and unused `create-next-app` assets.
 
-[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.11.1...HEAD
+[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.9.0...v0.10.0

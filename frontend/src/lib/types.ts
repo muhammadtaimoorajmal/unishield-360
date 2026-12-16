@@ -123,7 +123,7 @@ export type Readiness = {
   components: Record<string, ComponentHealth>;
 };
 
-/** Live performance of the camera pipeline (`/api/v1/video_feed/status`). */
+/** Live performance of one camera (`/api/v1/cameras/{id}/status`). */
 export type LiveVideoStatus = {
   enabled: boolean;
   running: boolean;
@@ -157,6 +157,36 @@ export type LiveVideoStatus = {
   error: string | null;
 };
 
+export type CameraKind = "webcam" | "stream" | "file";
+
+/** live: delivering frames; connecting: starting or reconnecting; offline: unreachable;
+ * stopped: enabled but not running; disabled: switched off (or video is off on the server). */
+export type CameraState = "live" | "connecting" | "offline" | "stopped" | "disabled";
+
+export type Camera = {
+  id: number;
+  /** Short stable id used on events and evidence, e.g. "main-gate". */
+  key: string;
+  name: string;
+  location: string | null;
+  kind: CameraKind;
+  /** Webcam index, stream URL or file path; passwords come back as "***". */
+  source: string;
+  enabled: boolean;
+  mirror: boolean;
+  /** Horizontal field of view of the lens, in degrees. */
+  hfov_deg: number;
+  created_at: string;
+  updated_at: string;
+  live: {
+    state: CameraState;
+    fps: number;
+    latency_ms: number;
+    people: number;
+    error: string | null;
+  };
+};
+
 export type AuditAction =
   | "signed_in"
   | "signed_out"
@@ -168,7 +198,10 @@ export type AuditAction =
   | "role_changed"
   | "user_deactivated"
   | "user_reactivated"
-  | "password_reset";
+  | "password_reset"
+  | "camera_created"
+  | "camera_updated"
+  | "camera_deleted";
 
 export type AuditEvent = {
   id: number;

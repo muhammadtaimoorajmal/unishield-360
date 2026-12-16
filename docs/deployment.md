@@ -86,19 +86,22 @@ To build the images from source instead of pulling them, run `docker compose up 
 
 ## Cameras
 
-The video pipeline runs in the backend container. Containers cannot open a laptop's USB webcam on Windows or macOS, so in Docker use **IP cameras**:
+Every camera runs in the backend container, each with its own pipeline. Switch video processing on in `.env`, restart, then add the cameras on the **Live monitoring** page (administrators and the owner see **Add camera**):
 
 ```dotenv
 UNISHIELD_CAMERA_ENABLED=true
-UNISHIELD_CAMERA_ID=main-gate
-UNISHIELD_CAMERA_SOURCE=rtsp://user:password@192.168.1.50:554/stream1
 ```
 
-On Linux hosts a USB camera can be passed through by adding `devices: ["/dev/video0:/dev/video0"]` to the backend service and setting `UNISHIELD_CAMERA_SOURCE=0`.
+A camera is a **network stream** (the RTSP or HTTP address from the camera's manual, such as `rtsp://user:password@192.168.1.50:554/stream1`), a **webcam** (its number) or a **video file** on the server. Containers cannot open a laptop's USB webcam on Windows or macOS, so in Docker use IP cameras. On Linux hosts a USB camera can be passed through by adding `devices: ["/dev/video0:/dev/video0"]` to the backend service and adding webcam `0`.
 
-For a development machine with a webcam, run the backend natively (see the [README](../README.md#get-started)). Several cameras per installation and dedicated video workers arrive in Module 12.
+- Stream passwords never leave the server: the page and the API show them as `***`, and the audit log records every change with the password masked.
+- A camera that cannot be reached is shown as offline with the reason and retried every few seconds; the other cameras keep running.
+- For unattended set-ups, a first camera can also be registered from `.env` when none exists yet (`UNISHIELD_CAMERA_ID` and `UNISHIELD_CAMERA_SOURCE`).
+- Each camera needs processing power. Plan on one camera per two CPU cores in the container, or several per Intel GPU when running natively (see [Detection speed](#detection-speed)).
 
-Set each camera's lens width so distances in metres are estimated correctly: `UNISHIELD_CAMERA_HFOV_DEG` is the horizontal field of view from the camera's data sheet (typical values: 60–80° for fixed CCTV lenses, 90–110° for wide-angle ones). The policies themselves (`UNISHIELD_MIXING_*`, `UNISHIELD_UNIFORM_*`) are listed in [`backend/.env.example`](../backend/.env.example) and described in [models.md](models.md).
+For a development machine with a webcam, run the backend natively (see the [README](../README.md#get-started)): the built-in webcam is registered on first start.
+
+Set each camera's lens width so distances in metres are estimated correctly: **Field of view** in the camera's settings is the horizontal angle from the camera's data sheet (typical values: 60–80° for fixed CCTV lenses, 90–110° for wide-angle ones). The policies themselves (`UNISHIELD_MIXING_*`, `UNISHIELD_UNIFORM_*`) are listed in [`backend/.env.example`](../backend/.env.example) and described in [models.md](models.md).
 
 Before relying on the system, record a few minutes from each camera position and check it with the [scenario runner](scenario-testing.md).
 
@@ -125,10 +128,11 @@ The Compose settings are documented in [`.env.example`](../.env.example). Every 
 | `UNISHIELD_SITE_ADDRESS` | `:80` | Proxy address: `:80`, or a domain for automatic HTTPS |
 | `UNISHIELD_HTTP_PORT` / `UNISHIELD_HTTPS_PORT` | `8080` / `8443` | Host ports of the proxy |
 | `UNISHIELD_COOKIE_SECURE` | `true` | HTTPS-only cookies (browsers accept them on `http://localhost`) |
-| `UNISHIELD_CAMERA_ENABLED` / `_SOURCE` / `_ID` | `false` / `0` / `camera-1` | Video source |
+| `UNISHIELD_CAMERA_ENABLED` | `false` | Open the cameras added on the monitoring page |
+| `UNISHIELD_CAMERA_SOURCE` / `_ID` | empty / `camera-1` | Optional first camera, registered when none exists |
 | `UNISHIELD_INFERENCE_ENGINE` / `_THREADS` | `auto` / `0` | Inference engine and CPU threads |
 | `UNISHIELD_DETECTOR` / `UNISHIELD_PERSON_MODEL` | `general` / `yolox-tiny` | Perception stack and person detector size |
-| `UNISHIELD_CAMERA_HFOV_DEG` | `70` | Lens field of view, for distances in metres |
+| `UNISHIELD_CAMERA_HFOV_DEG` | `70` | Lens field of view of that first camera |
 | `UNISHIELD_MIXING_ENABLED` / `_DISTANCE_M` / `_MIN_SECONDS` | `true` / `5` / `1` | Gender-mixing policy |
 | `UNISHIELD_UNIFORM_ENABLED` / `_TOP` / `_BOTTOMS` | `true` / `white shirt` / `black trousers,grey trousers,dark grey trousers` | Uniform policy (men only). A description other than the built-in ones needs the `text` model bundle: run `python scripts/download_models.py general text --dest models` and mount `./models` at `/opt/unishield/models` in the backend service |
 | `UNISHIELD_IMAGE_REGISTRY` / `UNISHIELD_VERSION` | `ghcr.io/muhammadtaimoorajmal` / `latest` | Which images to run |

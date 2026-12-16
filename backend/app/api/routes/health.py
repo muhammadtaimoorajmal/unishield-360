@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from alembic.runtime.migration import MigrationContext
 from fastapi import APIRouter, Request, Response, status
 from sqlalchemy import text
@@ -67,19 +69,16 @@ def readiness(request: Request, response: Response) -> ReadinessResponse:
     except Exception as exc:
         components["database"] = ComponentHealth(status="down", detail=type(exc).__name__)
 
-    pipeline = getattr(request.app.state, "pipeline", None)
-    if pipeline is not None:
-        pipeline_status = pipeline.status
+    manager = getattr(request.app.state, "cameras", None)
+    pipelines = manager.pipelines() if manager is not None else []
+    if pipelines:
+        first = pipelines[0]
         components["model"] = (
-            ComponentHealth(status="ok", detail=pipeline.model_summary())
-            if pipeline_status.model_loaded
+            ComponentHealth(status="ok", detail=first.model_summary())
+            if first.status.model_loaded
             else ComponentHealth(status="down", detail="model not loaded")
         )
-        components["camera"] = (
-            ComponentHealth(status="ok", detail=pipeline.camera_summary())
-            if pipeline_status.camera_connected
-            else ComponentHealth(status="down", detail=pipeline_status.last_error)
-        )
+        components["camera"] = _camera_health(pipelines)
     else:
         from app.cv.factory import missing_model_files
 
@@ -102,3 +101,21 @@ def readiness(request: Request, response: Response) -> ReadinessResponse:
     else:
         overall = "ok"
     return ReadinessResponse(status=overall, version=__version__, components=components)
+
+
+def _camera_health(pipelines: list[Any]) -> ComponentHealth:
+    """``ok`` when every running camera is connected, ``degraded`` when some are."""
+    live = [p for p in pipelines if p.status.camera_connected]
+    if len(pipelines) == 1:
+        only = pipelines[0]
+        return (
+            ComponentHealth(status="ok", detail=only.camera_summary())
+            if live
+            else ComponentHealth(status="down", detail=only.status.last_error)
+        )
+    detail = f"{len(live)} of {len(pipelines)} cameras live"
+    if len(live) == len(pipelines):
+        return ComponentHealth(status="ok", detail=detail)
+    offline = [p.camera_id for p in pipelines if not p.status.camera_connected]
+    detail += " (offline: " + ", ".join(offline) + ")"
+    return ComponentHealth(status="degraded" if live else "down", detail=detail)

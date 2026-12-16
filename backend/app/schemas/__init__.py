@@ -18,6 +18,7 @@ from app.schemas.auth import (
     SessionRead,
     TokenResponse,
 )
+from app.schemas.camera import CameraCreate, CameraLive, CameraRead, CameraUpdate
 from app.schemas.common import (
     ApiInfo,
     ComponentHealth,
@@ -36,6 +37,10 @@ __all__ = [
     "AttendanceRecordRead",
     "AuditEventRead",
     "AutoEnrollRequest",
+    "CameraCreate",
+    "CameraLive",
+    "CameraRead",
+    "CameraUpdate",
     "ChangePasswordRequest",
     "ClassSessionCreate",
     "ClassSessionRead",

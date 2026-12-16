@@ -17,6 +17,9 @@ export const AUDIT_ACTIONS: Record<AuditAction, { label: MessageKeys; tone: Badg
   user_deactivated: { label: "users.audit.action.user_deactivated", tone: "danger" },
   user_reactivated: { label: "users.audit.action.user_reactivated", tone: "success" },
   password_reset: { label: "users.audit.action.password_reset", tone: "warning" },
+  camera_created: { label: "users.audit.action.camera_created", tone: "success" },
+  camera_updated: { label: "users.audit.action.camera_updated", tone: "info" },
+  camera_deleted: { label: "users.audit.action.camera_deleted", tone: "danger" },
 };
 
 const FIELD_LABELS: Record<string, MessageKeys> = {
@@ -30,6 +33,13 @@ const FIELD_LABELS: Record<string, MessageKeys> = {
   section: "users.audit.field.section",
   is_active: "users.audit.field.is_active",
   can_sign_in: "users.audit.field.can_sign_in",
+  camera: "users.audit.field.camera",
+  location: "users.audit.field.location",
+  kind: "users.audit.field.kind",
+  source: "users.audit.field.source",
+  enabled: "users.audit.field.enabled",
+  mirror: "users.audit.field.mirror",
+  hfov_deg: "users.audit.field.hfov_deg",
 };
 
 /**
@@ -46,6 +56,9 @@ function formatValue(field: string, value: unknown, t: Translate): string {
     return t(roleLabel(value as Role));
   }
   if (field === "gender" && (value === "male" || value === "female")) return t(`common.gender.${value}`);
+  if (field === "kind" && (value === "webcam" || value === "stream" || value === "file")) {
+    return t(`monitoring.kind.${value}`);
+  }
   if (typeof value === "boolean") return value ? t("common.state.yes") : t("common.state.no");
   return isolate(String(value));
 }
@@ -57,8 +70,15 @@ function formatValue(field: string, value: unknown, t: Translate): string {
 export function describeDetails(event: AuditEvent, t: Translate = tNow): string[] {
   const details = event.details ?? {};
   const lines: string[] = [];
-  for (const [key, value] of Object.entries(details)) {
-    if (key === "source") continue;
+  // Camera edits list their changes under "changes"; account events list them at the top.
+  const nested = details.changes;
+  const entries = Object.entries(details).filter(([key]) => key !== "changes");
+  if (nested && typeof nested === "object" && !Array.isArray(nested)) {
+    entries.push(...Object.entries(nested as Record<string, unknown>));
+  }
+  for (const [key, value] of entries) {
+    // "source": "command line" marks changes made on the server (shown last).
+    if (key === "source" && value === "command line") continue;
     if (key === "sessions" && typeof value === "number") {
       lines.push(t("users.audit.devices", { count: value }));
       continue;

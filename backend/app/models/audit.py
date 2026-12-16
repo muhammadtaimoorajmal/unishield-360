@@ -24,6 +24,9 @@ class AuditAction(StrEnum):
     USER_DEACTIVATED = "user_deactivated"
     USER_REACTIVATED = "user_reactivated"
     PASSWORD_RESET = "password_reset"
+    CAMERA_CREATED = "camera_created"
+    CAMERA_UPDATED = "camera_updated"
+    CAMERA_DELETED = "camera_deleted"
 
 
 class AuditEvent(Base):

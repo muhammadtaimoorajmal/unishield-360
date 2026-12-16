@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
@@ -22,32 +22,26 @@ MonitoringUser = Annotated[User, Depends(require_roles(*MONITORING))]
 WS_UNAUTHORIZED = 4401
 
 
-@router.get(
-    "/api/v1/video_feed",
-    summary="Annotated live camera stream (MJPEG)",
-    response_class=StreamingResponse,
-    responses={503: {"description": "Camera pipeline disabled or not running"}},
-)
-def video_feed(request: Request, _: MonitoringUser) -> StreamingResponse:
-    pipeline = getattr(request.app.state, "pipeline", None)
-    if pipeline is None or not pipeline.running:
-        raise HTTPException(status_code=503, detail="Camera pipeline is not running")
-    return StreamingResponse(
-        pipeline.mjpeg_stream(),
-        media_type=f"multipart/x-mixed-replace; boundary={MJPEG_BOUNDARY}",
-        headers={"Cache-Control": "no-cache, no-store"},
-    )
+MJPEG_MEDIA_TYPE = f"multipart/x-mixed-replace; boundary={MJPEG_BOUNDARY}"
+NO_CACHE = {"Cache-Control": "no-cache, no-store"}
 
 
-@router.get(
-    "/api/v1/video_feed/status",
-    summary="Live video performance: frame rate, latency, inference time and engine",
-    response_model=LiveVideoStatus,
-)
-def video_status(request: Request, _: MonitoringUser) -> LiveVideoStatus:
-    pipeline = getattr(request.app.state, "pipeline", None)
+def primary_pipeline(request: Request) -> Any | None:
+    """The default camera's pipeline: the running camera with the lowest id."""
+    manager = getattr(request.app.state, "cameras", None)
+    return manager.primary() if manager is not None else None
+
+
+def mjpeg_response(pipeline: Any) -> StreamingResponse:
+    return StreamingResponse(pipeline.mjpeg_stream(), media_type=MJPEG_MEDIA_TYPE, headers=NO_CACHE)
+
+
+def live_status(
+    pipeline: Any | None, *, enabled: bool, camera_id: str | None = None
+) -> LiveVideoStatus:
+    """Live performance of one camera's pipeline (or why there is none)."""
     if pipeline is None:
-        return LiveVideoStatus(enabled=False)
+        return LiveVideoStatus(enabled=enabled, camera_id=camera_id)
     status = pipeline.status
     return LiveVideoStatus(
         enabled=True,
@@ -69,6 +63,32 @@ def video_status(request: Request, _: MonitoringUser) -> LiveVideoStatus:
         people=status.people,
         error=status.last_error,
     )
+
+
+@router.get(
+    "/api/v1/video_feed",
+    summary="Annotated live stream of the default camera (MJPEG)",
+    description="The first running camera. Use `/api/v1/cameras/{id}/stream` for a "
+    "specific camera.",
+    response_class=StreamingResponse,
+    responses={503: {"description": "No camera is running"}},
+)
+def video_feed(request: Request, _: MonitoringUser) -> StreamingResponse:
+    pipeline = primary_pipeline(request)
+    if pipeline is None or not pipeline.running:
+        raise HTTPException(status_code=503, detail="Camera pipeline is not running")
+    return mjpeg_response(pipeline)
+
+
+@router.get(
+    "/api/v1/video_feed/status",
+    summary="Live performance of the default camera",
+    response_model=LiveVideoStatus,
+)
+def video_status(request: Request, _: MonitoringUser) -> LiveVideoStatus:
+    manager = getattr(request.app.state, "cameras", None)
+    enabled = bool(manager is not None and manager.enabled)
+    return live_status(primary_pipeline(request), enabled=enabled)
 
 
 @router.websocket("/ws/live-alerts")

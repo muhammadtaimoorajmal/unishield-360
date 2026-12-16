@@ -53,11 +53,21 @@ All paths are resolved from the package location, so the server can be started f
 - Interactive docs: <http://127.0.0.1:8000/docs>
 - Health: <http://127.0.0.1:8000/health/live> and <http://127.0.0.1:8000/health/ready>
 
-The camera is opened in a background thread **after** the server has started, never at import time. If the camera is unavailable the API keeps working, readiness reports `degraded`, and the pipeline retries every `UNISHIELD_CAMERA_RECONNECT_SECONDS`. To run without a camera, set `UNISHIELD_CAMERA_ENABLED=false`.
+Cameras are registered in the database and managed on the monitoring page or through `/api/v1/cameras` (see [Cameras](#cameras)). Each enabled camera has its own pipeline, opened in background threads **after** the server has started, never at import time. If a camera is unavailable the API keeps working, readiness reports it, and its pipeline retries every `UNISHIELD_CAMERA_RECONNECT_SECONDS`. To run without opening any camera, set `UNISHIELD_CAMERA_ENABLED=false`.
+
+### Cameras
+
+A camera is a **webcam** (its index: `0` is the built-in one), a **network stream** (`rtsp://`, `http://` and other stream URLs) or a **video file** on the server, played at its own frame rate in a loop. Each camera has a name, an optional location, a short key used on events and evidence (`main-gate`, made from the name if not given), a horizontal field of view used to measure distances, and mirror and on/off switches.
+
+- **One pipeline per camera.** Every enabled camera gets its own capture, processing and evidence threads, so a slow or broken camera never holds up the others. The detector and recogniser are loaded once and shared, with a lock around each call.
+- **Changes apply at once.** Adding, editing or switching a camera on or off starts, restarts or stops only its pipeline; renaming it or changing its location restarts nothing.
+- **Passwords stay on the server.** A stream URL's password (and `password`, `token` or `key` query parameters) is returned as `***`. Sending the masked URL back keeps the stored password, so an administrator can change the path or port without retyping it. The audit log records every change with the password masked.
+- **First start.** When no camera is registered and `UNISHIELD_CAMERA_ENABLED` is on, the camera described by `UNISHIELD_CAMERA_ID`, `_SOURCE`, `_MIRROR` and `_HFOV_DEG` is registered (the laptop webcam by default), so a new installation works out of the box and an existing one keeps its camera.
+- **Live state.** Each camera reports `live`, `connecting`, `offline` (cannot be reached, with the reason), `stopped` or `disabled`, with its frame rate, delay and people in view.
 
 ### Live video speed
 
-The pipeline uses three threads: one reads the camera and keeps only the newest frame, one analyses it and publishes the annotated frame, and one writes evidence. When analysis is slower than the camera, old frames are skipped rather than queued, so the picture stays current. `GET /api/v1/video_feed/status` (administrators and security officers) reports the frame rate, the delay from camera to screen, detection time, the engine in use and skipped frames; the monitoring page shows them live.
+The pipeline uses three threads: one reads the camera and keeps only the newest frame, one analyses it and publishes the annotated frame, and one writes evidence. When analysis is slower than the camera, old frames are skipped rather than queued, so the picture stays current. `GET /api/v1/cameras/{id}/status` (administrators and security officers) reports the frame rate, the delay from camera to screen, detection time, the engine in use and skipped frames; the monitoring page shows them live.
 
 The model runs on the fastest inference engine that works on the machine (`app/cv/inference.py`). For Intel laptops and mini PCs, install OpenVINO to use the integrated graphics:
 
@@ -99,10 +109,10 @@ Settings are read from environment variables prefixed `UNISHIELD_`, or from `bac
 | `UNISHIELD_DATABASE_AUTO_MIGRATE` | `true` | Apply pending migrations on startup |
 | `UNISHIELD_DATABASE_BACKUP_ON_MIGRATE` | `true` | Copy a SQLite file before migrating its data |
 | `UNISHIELD_MEDIA_DIR` | `backend/static` | Evidence snapshots, served to admin and security at `/api/v1/media/…` |
-| `UNISHIELD_CAMERA_ENABLED` | `true` | Start the video pipeline on startup |
-| `UNISHIELD_CAMERA_SOURCE` | `0` | Webcam index, stream URL or video file (played at its own frame rate, looped) |
+| `UNISHIELD_CAMERA_ENABLED` | `true` | Open the registered cameras on startup; when `false`, cameras can still be managed but none is opened |
+| `UNISHIELD_CAMERA_ID` / `_SOURCE` / `_MIRROR` | `webcam` / `0` / `true` | The camera registered on first start when none exists: key, source (webcam index, stream URL or video file) and mirroring |
 | `UNISHIELD_FRAME_WIDTH` / `_HEIGHT` | `640` / `480` | Processing size; frames are scaled to fit inside it, keeping their shape |
-| `UNISHIELD_CAMERA_HFOV_DEG` | `70` | Horizontal field of view of the lens, used to estimate distances in metres |
+| `UNISHIELD_CAMERA_HFOV_DEG` | `70` | Field of view of that first camera's lens; each camera has its own afterwards |
 | `UNISHIELD_DETECTOR` | `general` | `general`: pretrained person detector plus per-person recognition, works on any footage. `custom`: a model trained on the policy classes |
 | `UNISHIELD_MODELS_DIR` | `<repository>/models` | Where `scripts/download_models.py` puts the models |
 | `UNISHIELD_PERSON_MODEL` | `yolox-tiny` | `yolox-nano` (fastest), `yolox-tiny` or `yolox-s` (best for distant people) |
@@ -119,7 +129,7 @@ Settings are read from environment variables prefixed `UNISHIELD_`, or from `bac
 | `UNISHIELD_UNIFORM_ENABLED` | `true` | Uniform policy (men only) |
 | `UNISHIELD_UNIFORM_TOP` | `white shirt` | The uniform's top, in words |
 | `UNISHIELD_UNIFORM_BOTTOMS` | `black trousers,grey trousers,dark grey trousers` | Accepted trousers, comma-separated. Other descriptions than the built-in ones need the `text` model bundle |
-| `UNISHIELD_UNIFORM_THRESHOLD` | `0.01` | Higher is stricter |
+| `UNISHIELD_UNIFORM_THRESHOLD` | `0.02` | Higher is stricter |
 | `UNISHIELD_MIXING_ENABLED` | `true` | Gender-mixing policy |
 | `UNISHIELD_MIXING_DISTANCE_M` | `5` | A man and a woman closer than this, in metres… |
 | `UNISHIELD_MIXING_MIN_SECONDS` | `1` | …for at least this long raise an event |
@@ -135,7 +145,7 @@ Settings are read from environment variables prefixed `UNISHIELD_`, or from `bac
 | --- | --- | --- |
 | GET | `/` | Service name, version, environment |
 | GET | `/health/live` | Liveness probe (process is up) |
-| GET | `/health/ready` | Readiness: database (incl. schema revision), model and camera status; 503 if the database is down or not migrated |
+| GET | `/health/ready` | Readiness: database (incl. schema revision), model and cameras ("2 of 3 cameras live"); 503 if the database is down or not migrated |
 | POST | `/api/v1/auth/login` | Sign in with email and password; sets the session cookies |
 | POST | `/api/v1/auth/refresh` | Rotate the refresh cookie and get a new access token |
 | POST | `/api/v1/auth/logout` | Sign out (revokes the refresh token) |
@@ -154,7 +164,12 @@ Settings are read from environment variables prefixed `UNISHIELD_`, or from `bac
 | POST | `/api/v1/violations/{id}/review?status=` | Set status: `pending`, `confirmed` or `dismissed` |
 | — | `/api/v1/attendance_module/...` | Courses, enrollment, sessions, marking, eligibility summaries |
 | GET | `/api/v1/attendance/{student_id}` | A student's attendance records |
-| GET | `/api/v1/video_feed` | Live annotated MJPEG stream (503 if the pipeline is not running) |
+| GET | `/api/v1/cameras` | Cameras with their live state; admin and security |
+| POST | `/api/v1/cameras` | Add a camera (starts at once); owners and admins |
+| GET, PATCH, DELETE | `/api/v1/cameras/{id}` | Read / edit (restarts only on video changes) / remove a camera; editing and removing for owners and admins |
+| GET | `/api/v1/cameras/{id}/stream` | Live annotated MJPEG stream of one camera (503 if it is not running) |
+| GET | `/api/v1/cameras/{id}/status` | Live performance of one camera: frame rates, delay, engines, people |
+| GET | `/api/v1/video_feed`, `/api/v1/video_feed/status` | Stream and performance of the default camera (the first one running) |
 | GET | `/api/v1/media/{path}` | Evidence image (admin and security only) |
 | WS | `/ws/live-alerts` | Placeholder echo socket for admin and security; real alerts arrive in Module 16 |
 
