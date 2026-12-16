@@ -85,7 +85,7 @@ These principles are part of the product, not optional extras. They are what mak
 - **Flags, not verdicts.** The system never disciplines anyone automatically. Every uniform or proximity event is reviewed by an authorised person, who can dismiss it. Every review is recorded.
 - **Explainable evidence.** Each event shows what was detected, where, when, with what confidence and for how long.
 - **Least privilege.** Live video and evidence are visible only to authorised roles.
-- **Retention limits.** Evidence and biometric data are deleted automatically after configurable periods.
+- **Retention limits.** Evidence is deleted automatically after a period the institution sets (90 days by default, 7 days after an event is dismissed); the event and its review stay on record. Biometric data will follow the same rule.
 - **Consent and fallback** for face recognition, with manual attendance always available.
 
 ## Licensing notes for commercial sale

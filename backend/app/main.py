@@ -37,12 +37,15 @@ UniShield 360 API: smart campus compliance monitoring, attendance and exam eligi
   student); your profile and signed-in devices.
 * **Users** and **Audit**: account administration and the trail of access changes.
 * **Attendance**: courses, timetable generation, enrollment, marking, eligibility.
-* **Violations**: policy events from the computer-vision pipeline, with human review.
+* **Violations**: policy events from the computer-vision pipeline, with human review;
+  repeats of the same people are merged into one event.
 * **Cameras**: register campus cameras (webcams, RTSP/HTTP streams, video files).
-* **Policy**: the men's uniform in words, its strictness and the site-wide rule
-  switches, with a preview of the uniform on a live camera.
+* **Policy**: the men's uniform in words, its strictness, the site-wide rule switches
+  and how evidence is kept (clips, merging repeats, retention), with a preview of the
+  uniform on a live camera.
 * **Live video**: annotated MJPEG stream and live performance of each camera.
-* **Media**: evidence snapshots, served only to signed-in monitoring staff.
+* **Media**: evidence snapshots, close-ups and clips, served only to signed-in
+  monitoring staff.
 * **Health**: liveness and readiness probes.
 """
 
@@ -68,7 +71,7 @@ OPENAPI_TAGS = [
         "description": "The site's detection rules: administrators edit, monitoring staff view.",
     },
     {"name": "Live video", "description": "Annotated camera stream and live alerts."},
-    {"name": "Media", "description": "Evidence snapshots (authenticated)."},
+    {"name": "Media", "description": "Evidence snapshots, close-ups and clips (authenticated)."},
 ]
 
 
@@ -101,6 +104,21 @@ def _start_cameras(application: FastAPI, settings: Settings) -> None:
     logger.info("%d of %d cameras enabled", sum(c.enabled for c in configs), len(configs))
 
 
+def _start_retention(application: FastAPI, settings: Settings) -> None:
+    """Delete evidence older than the retention policy allows, in the background."""
+    from app.cv.policy import PolicyConfig
+    from app.services.evidence import EvidenceJanitor
+    from app.services.policy import load_policy
+
+    janitor = EvidenceJanitor(
+        settings,
+        application.state.session_factory,
+        lambda db: PolicyConfig.of(load_policy(db, settings)),
+    )
+    application.state.evidence = janitor
+    janitor.start()
+
+
 def _prepare_database(application: FastAPI, settings: Settings) -> None:
     engine = application.state.engine
     if settings.database_auto_migrate:
@@ -127,12 +145,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         _prepare_database(application, settings)
         settings.violations_dir.mkdir(parents=True, exist_ok=True)
         _start_cameras(application, settings)
+        _start_retention(application, settings)
         try:
             yield
         finally:
             cameras = getattr(application.state, "cameras", None)
             if cameras is not None:
                 cameras.stop_all()
+            janitor = getattr(application.state, "evidence", None)
+            if janitor is not None:
+                janitor.stop()
             application.state.engine.dispose()
             logger.info("Shutdown complete")
 

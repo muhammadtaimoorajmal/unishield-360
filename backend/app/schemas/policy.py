@@ -71,12 +71,52 @@ class PolicyUpdate(UniformWording):
         le=60,
         description="Seconds a man and a woman must stay within the distance before an event",
     )
+    clips_enabled: bool | None = Field(
+        default=None, description="Save a short clip of the seconds around each event"
+    )
+    merge_minutes: int | None = Field(
+        default=None,
+        ge=0,
+        le=60,
+        description="Minutes within which an event about the same people counts as a "
+        "repeat of the earlier one; 0 records every event separately",
+    )
+    retention_days: int | None = Field(
+        default=None,
+        ge=1,
+        le=3650,
+        description="Days the evidence of pending and confirmed events is kept",
+    )
+    dismissed_retention_days: int | None = Field(
+        default=None,
+        ge=0,
+        le=3650,
+        description="Days the evidence of a dismissed event is kept after the decision",
+    )
 
 
 class PreviewRequest(UniformWording):
     """Judge a camera's newest picture by this wording (the saved one where omitted)."""
 
     camera_id: int = Field(gt=0)
+
+
+class EvidenceStatus(BaseModel):
+    """Disk space taken by evidence, and the latest retention clean-up."""
+
+    files: int
+    bytes: int
+    #: Space left on the disk that holds the evidence.
+    free_bytes: int | None
+    total_bytes: int | None
+    #: Whether this server can write clips (its video encoder supports WebM).
+    clips_available: bool
+    #: Whether clips are paused because the disk is nearly full (snapshots go on).
+    clips_paused: bool = False
+    last_cleanup_at: datetime | None = None
+    #: Events whose evidence the latest clean-up deleted.
+    last_cleanup_events: int = 0
+    last_cleanup_files: int = 0
 
 
 class PolicyRead(BaseModel):
@@ -89,6 +129,11 @@ class PolicyRead(BaseModel):
     uniform_description: str
     mixing_enabled: bool
     mixing_min_seconds: float
+    clips_enabled: bool
+    merge_minutes: int
+    retention_days: int
+    dismissed_retention_days: int
+    evidence: EvidenceStatus
     #: Whether new wording can be used (the optional text encoder is installed).
     rewording_available: bool
     #: The built-in uniform wording, which always works.

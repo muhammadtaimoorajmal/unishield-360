@@ -19,6 +19,10 @@ def _row_from(policy: PolicyConfig) -> SitePolicy:
         uniform_threshold=policy.uniform_threshold,
         mixing_enabled=policy.mixing_enabled,
         mixing_min_seconds=policy.mixing_min_seconds,
+        clips_enabled=policy.clips_enabled,
+        merge_minutes=policy.merge_minutes,
+        retention_days=policy.retention_days,
+        dismissed_retention_days=policy.dismissed_retention_days,
     )
 
 
@@ -48,5 +52,9 @@ def store_policy(db: Session, row: SitePolicy, policy: PolicyConfig, actor: User
     row.uniform_threshold = policy.uniform_threshold
     row.mixing_enabled = policy.mixing_enabled
     row.mixing_min_seconds = policy.mixing_min_seconds
+    row.clips_enabled = policy.clips_enabled
+    row.merge_minutes = policy.merge_minutes
+    row.retention_days = policy.retention_days
+    row.dismissed_retention_days = policy.dismissed_retention_days
     row.updated_by_id = actor.id if actor is not None else None
     row.updated_by_name = actor.name if actor is not None else None

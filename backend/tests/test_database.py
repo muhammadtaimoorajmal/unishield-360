@@ -178,6 +178,10 @@ POLICY_ROW = {
     "uniform_threshold": "0.01",
     "mixing_enabled": "1",
     "mixing_min_seconds": "1",
+    "clips_enabled": "1",
+    "merge_minutes": "5",
+    "retention_days": "90",
+    "dismissed_retention_days": "7",
     "updated_at": "'2026-01-01'",
 }
 
@@ -343,8 +347,10 @@ def test_cameras_registered_before_site_calibration_get_default_rules(
         "VALUES ('C', 'n', 'theory', 'mixed', 3, 3, 0, 3, 0, 60, '[]', '[]')",
         "INSERT INTO enrollments (student_id, course_id, enrollment_type, enrolled_at) "
         "VALUES (999, 999, 'both', '2026-01-01')",
-        "INSERT INTO violations (timestamp, type, camera_id, confidence_score, status) "
-        "VALUES ('2026-01-01', 'uniform', 'cam', 1.5, 'pending')",
+        "INSERT INTO violations (timestamp, type, camera_id, confidence_score, status, "
+        "occurrences) VALUES ('2026-01-01', 'uniform', 'cam', 1.5, 'pending', 1)",
+        "INSERT INTO violations (timestamp, type, camera_id, status, occurrences) "
+        "VALUES ('2026-01-01', 'uniform', 'cam', 'pending', 0)",
         camera_insert(hfov_deg="5"),
         camera_insert(key="''"),
         camera_insert(mixing_distance_m="0.1"),
@@ -353,6 +359,9 @@ def test_cameras_registered_before_site_calibration_get_default_rules(
         policy_insert(uniform_threshold="0.5"),
         policy_insert(mixing_min_seconds="61"),
         policy_insert(uniform_top="'x'"),
+        policy_insert(merge_minutes="61"),
+        policy_insert(retention_days="0"),
+        policy_insert(dismissed_retention_days="-1"),
         "INSERT INTO audit_events (action, created_at) VALUES ('camera_exploded', '2026-01-01')",
     ],
     ids=[
@@ -362,6 +371,7 @@ def test_cameras_registered_before_site_calibration_get_default_rules(
         "semester-weeks",
         "foreign-key",
         "confidence",
+        "occurrences",
         "camera-hfov",
         "camera-key",
         "camera-mixing-distance",
@@ -370,6 +380,9 @@ def test_cameras_registered_before_site_calibration_get_default_rules(
         "policy-threshold",
         "policy-min-seconds",
         "policy-top",
+        "policy-merge",
+        "policy-retention",
+        "policy-dismissed-retention",
         "audit-action",
     ],
 )

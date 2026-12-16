@@ -538,12 +538,16 @@ def test_live_settings_respect_the_site_policy(settings: Settings) -> None:
         "mixing_min_seconds": settings.mixing_min_seconds,
         "uniform_threshold": settings.uniform_threshold,
         "uniform_description": "white shirt with black or grey trousers",
+        "clips_enabled": True,
+        "merge_seconds": 300.0,
         "distance_scale": 0.8,
         "zones": (),
     }
     off = replace(policy, mixing_enabled=False, uniform_enabled=False)
     live = camera.live_settings(off)
     assert (live["mixing_enabled"], live["uniform_enabled"]) == (False, False)
+    quiet = camera.live_settings(replace(policy, clips_enabled=False, merge_minutes=0))
+    assert (quiet["clips_enabled"], quiet["merge_seconds"]) == (False, 0.0)
 
 
 def test_manager_updates_rules_without_a_restart(settings: Settings) -> None:

@@ -124,6 +124,20 @@ class Settings(BaseSettings):
 
     violation_cooldown_seconds: float = Field(default=60.0, ge=0)
 
+    # Evidence. The four settings below only seed the site policy on first start;
+    # afterwards they are edited on the Detection rules page.
+    evidence_clips: bool = True
+    event_merge_minutes: int = Field(default=5, ge=0, le=60)
+    evidence_retention_days: int = Field(default=90, ge=1, le=3650)
+    dismissed_retention_days: int = Field(default=7, ge=0, le=3650)
+    # Seconds of video kept before and after an event in its clip.
+    clip_pre_seconds: float = Field(default=3.0, ge=0, le=15)
+    clip_post_seconds: float = Field(default=4.0, ge=0, le=15)
+    # Clips pause when less disk space than this is left for evidence (snapshots go on).
+    evidence_min_free_mb: int = Field(default=1024, ge=0)
+    # Minutes between two runs of the retention clean-up.
+    evidence_sweep_minutes: int = Field(default=60, ge=1, le=1440)
+
     @field_validator("cors_origins", "uniform_bottoms", mode="before")
     @classmethod
     def _split_lists(cls, value: object) -> object:

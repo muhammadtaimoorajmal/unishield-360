@@ -88,6 +88,10 @@ def test_policy_from_settings_and_rows(settings: Settings) -> None:
         uniform_threshold=0.01,
         mixing_enabled=True,
         mixing_min_seconds=1.0,
+        clips_enabled=True,
+        merge_minutes=5,
+        retention_days=90,
+        dismissed_retention_days=7,
     )
     assert PolicyConfig.of(row) == DEFAULT  # an empty list falls back to the default
 

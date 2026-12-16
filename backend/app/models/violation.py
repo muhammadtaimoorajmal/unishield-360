@@ -20,6 +20,7 @@ class Violation(Base):
             "confidence_score IS NULL OR (confidence_score >= 0 AND confidence_score <= 1)",
             name="confidence_range",
         ),
+        CheckConstraint("occurrences >= 1", name="occurrences_positive"),
         Index(None, "status", "timestamp"),
     )
 
@@ -37,6 +38,14 @@ class Violation(Base):
     #: close-ups), so the web app can describe the event in the reader's language.
     #: ``details`` keeps an English sentence for logs and older clients.
     facts: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    #: Short video of the seconds around the event, inside the media directory.
+    clip_path: Mapped[str | None] = mapped_column(String(255))
+    #: How many times the same people raised this event (repeats are merged into it).
+    occurrences: Mapped[int] = mapped_column(Integer, default=1)
+    #: When it was last seen again; ``None`` while it happened only once.
+    last_seen_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    #: When the retention policy deleted its snapshot, close-ups and clip.
+    evidence_deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     # Who last reviewed the event, and when (audit trail).
     reviewed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     reviewed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)

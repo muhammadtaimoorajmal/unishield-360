@@ -1,5 +1,6 @@
-"""The site's detection policy: the men's uniform in words, its strictness and the
-site-wide rule switches, with a preview of the uniform on a live camera."""
+"""The site's detection policy: the men's uniform in words, its strictness, the
+site-wide rule switches and how evidence is kept, with a preview of the uniform on a
+live camera."""
 
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import ADMINS, MONITORING, client_ip, require_roles
 from app.core.config import Settings
 from app.cv.catalog import SIGLIP_TEXT, SIGLIP_TOKENIZER
+from app.cv.clips import clip_encoder_available
 from app.cv.policy import (
     STRICTNESS_THRESHOLDS,
     PolicyConfig,
@@ -33,6 +35,7 @@ from app.cv.recognition import (
 from app.db import get_db
 from app.models import AuditAction, Camera, SitePolicy, User
 from app.schemas.policy import (
+    EvidenceStatus,
     PolicyRead,
     PolicyUpdate,
     PreviewPersonRead,
@@ -41,10 +44,25 @@ from app.schemas.policy import (
     UniformWording,
 )
 from app.services import audit
+from app.services.evidence import storage_usage
 from app.services.policy import load_policy, store_policy
 
 router = APIRouter(prefix="/api/v1/policy", tags=["Policy"])
 logger = logging.getLogger("unishield.policy")
+
+#: Policy fields given as they are (no wording rules apply).
+SWITCHES = frozenset(
+    {
+        "uniform_enabled",
+        "mixing_enabled",
+        "mixing_min_seconds",
+        "clips_enabled",
+        "merge_minutes",
+        "retention_days",
+        "dismissed_retention_days",
+    }
+)
+RETENTION = frozenset({"retention_days", "dismissed_retention_days"})
 
 MonitoringUser = Annotated[User, Depends(require_roles(*MONITORING))]
 AdminUser = Annotated[User, Depends(require_roles(*ADMINS))]
@@ -66,7 +84,27 @@ def _manager(request: Request) -> Any:
     return getattr(request.app.state, "cameras", None)
 
 
-def _read(row: SitePolicy, settings: Settings) -> PolicyRead:
+def _evidence(request: Request) -> EvidenceStatus:
+    settings: Settings = request.app.state.settings
+    usage = storage_usage(settings.violations_dir)
+    janitor = getattr(request.app.state, "evidence", None)
+    last = janitor.last if janitor is not None else None
+    return EvidenceStatus(
+        files=usage.files,
+        bytes=usage.bytes,
+        free_bytes=usage.free_bytes,
+        total_bytes=usage.total_bytes,
+        clips_available=clip_encoder_available(),
+        clips_paused=usage.free_bytes is not None
+        and usage.free_bytes < settings.evidence_min_free_mb * 1024**2,
+        last_cleanup_at=last.at if last is not None else None,
+        last_cleanup_events=last.events if last is not None else 0,
+        last_cleanup_files=last.files if last is not None else 0,
+    )
+
+
+def _read(row: SitePolicy, request: Request) -> PolicyRead:
+    settings: Settings = request.app.state.settings
     policy = PolicyConfig.of(row)
     return PolicyRead(
         uniform_enabled=policy.uniform_enabled,
@@ -77,6 +115,11 @@ def _read(row: SitePolicy, settings: Settings) -> PolicyRead:
         uniform_description=policy.uniform_policy.description,
         mixing_enabled=policy.mixing_enabled,
         mixing_min_seconds=policy.mixing_min_seconds,
+        clips_enabled=policy.clips_enabled,
+        merge_minutes=policy.merge_minutes,
+        retention_days=policy.retention_days,
+        dismissed_retention_days=policy.dismissed_retention_days,
+        evidence=_evidence(request),
         rewording_available=rewording_available(settings),
         default_top=DEFAULT_UNIFORM_TOP,
         default_bottoms=list(DEFAULT_UNIFORM_BOTTOMS),
@@ -119,8 +162,7 @@ def _check_wording(request: Request, current: PolicyConfig, new: PolicyConfig) -
 
 @router.get("", response_model=PolicyRead, summary="The site's detection policy")
 def get_policy(request: Request, _: MonitoringUser, db: Session = Depends(get_db)) -> Any:
-    settings: Settings = request.app.state.settings
-    return _read(load_policy(db, settings), settings)
+    return _read(load_policy(db, request.app.state.settings), request)
 
 
 @router.patch("", response_model=PolicyRead, summary="Change the site's detection policy")
@@ -133,13 +175,10 @@ def update_policy(
     row = load_policy(db, settings)
     current = PolicyConfig.of(row)
     new = _with_wording(current, payload)
-    switches = payload.model_dump(
-        include={"uniform_enabled", "mixing_enabled", "mixing_min_seconds"}, exclude_none=True
-    )
-    new = replace(new, **switches)
+    new = replace(new, **payload.model_dump(include=SWITCHES, exclude_none=True))
     changes = describe_changes(current, new)
     if not changes:
-        return _read(row, settings)
+        return _read(row, request)
     _check_wording(request, current, new)
     store_policy(db, row, new, admin)
     audit.record(
@@ -158,7 +197,10 @@ def update_policy(
             manager.set_policy(new)
         except Exception:  # saved; cameras pick it up when they next start
             logger.exception("The new detection policy could not be applied live")
-    return _read(row, settings)
+    janitor = getattr(request.app.state, "evidence", None)
+    if janitor is not None and RETENTION & changes.keys():
+        janitor.wake()  # apply shorter retention now, not at the next hourly clean-up
+    return _read(row, request)
 
 
 @router.post(

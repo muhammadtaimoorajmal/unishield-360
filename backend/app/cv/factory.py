@@ -143,4 +143,9 @@ def build_pipeline(
         reconnect_seconds=settings.camera_reconnect_seconds,
         head_expansion=settings.detection_head_expansion,
         jpeg_quality=settings.stream_jpeg_quality,
+        clips_enabled=settings.evidence_clips,
+        clip_pre_seconds=settings.clip_pre_seconds,
+        clip_post_seconds=settings.clip_post_seconds,
+        merge_seconds=settings.event_merge_minutes * 60.0,
+        min_free_bytes=settings.evidence_min_free_mb * 1024**2,
     )

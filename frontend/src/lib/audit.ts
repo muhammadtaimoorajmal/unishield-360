@@ -50,6 +50,10 @@ const FIELD_LABELS: Record<string, MessageKeys> = {
   uniform_bottoms: "users.audit.field.uniform_bottoms",
   uniform_threshold: "users.audit.field.uniform_threshold",
   mixing_min_seconds: "users.audit.field.mixing_min_seconds",
+  clips_enabled: "users.audit.field.clips_enabled",
+  merge_minutes: "users.audit.field.merge_minutes",
+  retention_days: "users.audit.field.retention_days",
+  dismissed_retention_days: "users.audit.field.dismissed_retention_days",
 };
 
 /**

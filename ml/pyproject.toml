@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "unishield-ml"
-version = "0.14.0"
+version = "0.15.0"
 description = "UniShield 360 model tooling: data capture, labelling, dataset checks, evaluation and benchmarks"
 readme = "README.md"
 requires-python = ">=3.12"

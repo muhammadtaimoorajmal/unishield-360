@@ -2,7 +2,7 @@
 
 This document describes the system **as it is today** and the **target architecture** the rebuild is moving towards. It is updated as modules land.
 
-## Current architecture (v0.14.0)
+## Current architecture (v0.15.0)
 
 ```mermaid
 flowchart TB
@@ -41,7 +41,9 @@ flowchart TB
     end
 
     REC -->|violation rows with facts| DB[(SQLite by default<br/>Alembic-managed schema)]
-    REC -->|snapshot + close-up of each person| FS[[UNISHIELD_MEDIA_DIR/violations]]
+    REC -->|snapshot, close-ups and clip| FS[[UNISHIELD_MEDIA_DIR/violations]]
+    JAN[Retention clean-up thread] -->|deletes expired evidence| FS
+    JAN -->|marks evidence_deleted_at| DB
     MEDIA --> FS
     VP -->|latest JPEG frame| MJPEG
     REST <--> DB
@@ -94,13 +96,16 @@ flowchart TB
 - Each enabled camera has its own pipeline, managed by `CameraManager`. Adding, editing or switching off a camera through the API starts, restarts or stops only that camera; a camera that fails to start never keeps the others off.
 - The camera is opened **inside the capture thread** after the server has started. If it cannot be opened, or 30 consecutive reads fail, the thread waits `UNISHIELD_CAMERA_RECONNECT_SECONDS` and tries again; the API stays available throughout. Live cameras are asked for a one-frame driver buffer and, for local webcams, the processing resolution.
 - The capture thread keeps only the newest frame. The processing thread always takes the newest one; a frame replaced before it was taken is counted as skipped. The video on screen is therefore at most one processing step behind the camera, whatever the camera's speed. A video file used as a source plays at its own frame rate and loops.
-- Events are handed to a single evidence-writer thread, so writing a snapshot and a database row never pauses the video. Stopping the pipeline waits for events already raised.
+- Events are handed to a single evidence-writer thread, so writing a snapshot, a clip and a database row never pauses the video. Stopping the pipeline hands over the clips collected so far and waits for everything already raised.
 - The pipeline measures the published and captured frame rates, detection time and the delay from camera to published frame, served at `GET /api/v1/cameras/{id}/status` and summarised across cameras in `/health/ready` ("2 of 3 cameras live").
 - Each processed frame is JPEG-encoded once and published through a condition variable. Every MJPEG viewer waits for the next new frame instead of polling.
 - Person recognition never blocks the processing thread. Each frame, up to `UNISHIELD_RECOGNITIONS_PER_FRAME` people are queued for the recognition worker, most urgent first (new, then undecided, then due for a re-check); the queue holds at most four jobs and one per person, so it can never fall behind. Crops are cut from the full-resolution frame.
 - A camera's rules, mixing distance, distance correction, field of view and zones are applied to its running pipeline (`VideoPipeline.configure`) without a restart; each frame uses one consistent set.
 - The site's detection rules (`CameraManager.set_policy`) reach every running pipeline the same way. A new uniform wording is encoded before it is saved, swapped into the shared recogniser in one assignment, and makes each pipeline discard the uniform looks taken before it (on its next frame, so the processing thread is the only writer of evidence); a look still in the recognition queue from before counts for gender only. Previews (`VideoPipeline.preview`) judge the newest analysed frame with an unsaved wording through the same recogniser lock, without touching the live evidence.
 - Overlays are always drawn on a copy of the camera frame, so close-ups, previews and zone snapshots never contain labels, whatever the camera's resolution. People outside the camera's zones are tracked and drawn but never recognised or checked.
+- Clips cost no extra encoding: the JPEG each frame is published as also goes into a rolling buffer (10 frames per second, the last 3 seconds), from which a new event's clip is collected and then written as WebM by the evidence writer (`app/cv/clips.py`).
+- Each pipeline keeps an incident book (`app/cv/incidents.py`) that the processing thread updates with the tracks in view every frame. An event about the same people as a recent one (same track, or a person who vanished up to 20 seconds ago and looks the same) is marked as a repeat; the evidence writer, the only thread that knows the stored event ids, adds it to the earlier event's `occurrences`, or records it as a new event if the earlier one has been reviewed.
+- An `EvidenceJanitor` thread started with the application deletes evidence the retention policy no longer allows, shortly after start-up and then periodically, and at once when an administrator shortens the retention.
 - Events are rate-limited per track and type by `UNISHIELD_VIOLATION_COOLDOWN_SECONDS`. Snapshots are written after all overlays are drawn, with collision-free file names; next to each snapshot the evidence writer saves a close-up of every person involved, cut from the full-resolution frame, and the event row stores its facts (rule, distance, duration, walking together, track numbers and close-ups) for translated descriptions.
 - `GET /health/ready` reports the database (including its schema revision), model and camera states; it returns 503 only when the database is unreachable or not migrated.
 

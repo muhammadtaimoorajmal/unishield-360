@@ -84,6 +84,8 @@ class CameraConfig:
             "mixing_min_seconds": policy.mixing_min_seconds,
             "uniform_threshold": policy.uniform_threshold,
             "uniform_description": policy.uniform_policy.description,
+            "clips_enabled": policy.clips_enabled,
+            "merge_seconds": policy.merge_minutes * 60.0,
             "distance_scale": self.distance_scale,
             "zones": self.zones,
         }

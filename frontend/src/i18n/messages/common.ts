@@ -73,6 +73,8 @@ export const common = defineMessages({
     evidence: {
       unavailable: "Evidence unavailable",
       none: "No snapshot",
+      deleted: "Evidence deleted",
+      clipFailed: "The clip could not be played",
     },
     errors: {
       unreachable: "Cannot reach the UniShield server. Is the backend running?",
@@ -151,6 +153,8 @@ export const common = defineMessages({
     evidence: {
       unavailable: "ثبوت دستیاب نہیں",
       none: "کوئی تصویر نہیں",
+      deleted: "ثبوت حذف ہو چکا",
+      clipFailed: "ویڈیو نہیں چل سکی",
     },
     errors: {
       unreachable: "UniShield سرور سے رابطہ نہیں ہو سکا۔ کیا بیک اینڈ چل رہا ہے؟",

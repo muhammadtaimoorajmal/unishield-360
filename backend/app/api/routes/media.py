@@ -1,9 +1,10 @@
-"""Evidence images and other stored media, served only to monitoring staff.
+"""Evidence images, clips and other stored media, served only to monitoring staff.
 
 Media used to be a public ``/static`` mount, which exposed every evidence snapshot to
 anyone who could guess a filename. Files are now served through this route, which
 requires a signed-in admin or security officer. Browsers send the session cookie with
-``<img>`` requests, so the web app can still embed images directly.
+``<img>`` and ``<video>`` requests, so the web app can still embed them directly. Clips
+are served with HTTP range support, so the player can seek.
 """
 
 from __future__ import annotations
@@ -16,29 +17,28 @@ from fastapi.responses import FileResponse
 
 from app.api.deps import MONITORING, require_roles
 from app.models import User
+from app.services.evidence import resolve_media_path
 
 router = APIRouter(prefix="/api/v1/media", tags=["Media"])
 
 MonitoringUser = Annotated[User, Depends(require_roles(*MONITORING))]
 
-ALLOWED_SUFFIXES = frozenset({".jpg", ".jpeg", ".png", ".webp"})
+#: What each servable file type is sent as; anything else is never served.
+MEDIA_TYPES = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".webm": "video/webm",
+}
+ALLOWED_SUFFIXES = frozenset(MEDIA_TYPES)
 
-
-def resolve_media_path(media_dir: Path, file_path: str) -> Path | None:
-    """The file inside ``media_dir`` named by ``file_path``, or None if it escapes it."""
-    root = media_dir.resolve()
-    try:
-        candidate = (root / file_path).resolve()
-    except (OSError, ValueError):
-        return None
-    if not candidate.is_relative_to(root) or candidate == root:
-        return None
-    return candidate
+__all__ = ["ALLOWED_SUFFIXES", "resolve_media_path", "router"]
 
 
 @router.get(
     "/{file_path:path}",
-    summary="Download an evidence image",
+    summary="Download an evidence image or clip",
     response_class=FileResponse,
     responses={404: {"description": "No such file"}},
 )
@@ -47,4 +47,8 @@ def get_media(file_path: str, request: Request, _: MonitoringUser) -> FileRespon
     path = resolve_media_path(media_dir, file_path)
     if path is None or path.suffix.lower() not in ALLOWED_SUFFIXES or not path.is_file():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found")
-    return FileResponse(path, headers={"Cache-Control": "private, max-age=3600"})
+    return FileResponse(
+        path,
+        media_type=MEDIA_TYPES[path.suffix.lower()],
+        headers={"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"},
+    )

@@ -406,6 +406,9 @@ class Observation:
     uniform_margin: float | None = None
     #: Number of views (whole, upper, lower) behind ``uniform_margin``.
     views: int = 0
+    #: The whole person's image embedding (unit length): what they look like, used to
+    #: tell that a person seen again after losing their track is the same person.
+    appearance: np.ndarray | None = None
 
 
 def margin(embedding: np.ndarray, positives: np.ndarray, negatives: np.ndarray) -> float:
@@ -479,7 +482,7 @@ class AttributeRecognizer:
             margins.append(margin(self._embed(crops.upper), *uniform.top))
         if crops.lower is not None:
             margins.append(margin(self._embed(crops.lower), *uniform.bottom))
-        return Observation(male, float(np.mean(margins)), len(margins))
+        return Observation(male, float(np.mean(margins)), len(margins), whole)
 
 
 def build_recognizer(

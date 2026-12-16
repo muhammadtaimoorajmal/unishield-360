@@ -68,16 +68,26 @@ A camera is a **webcam** (its index: `0` is the built-in one), a **network strea
 - **Zones** (`app/cv/zones.py`). Up to 12 polygons per camera, corners as fractions of the picture: `watch` zones limit the rules to people standing inside them, `ignore` zones exclude people standing inside them. A person stands at the bottom middle of their box. People outside are drawn as "Not watched" and never sent to the recogniser, which also saves time. `GET /api/v1/cameras/{id}/snapshot` returns the picture the zones are drawn on.
 - **Evidence.** Each event stores its snapshot, a close-up of every person involved (`<snapshot>_man.jpg`, `<snapshot>_woman.jpg`) and `facts`: the rule, the distance and duration of a mixing event, whether the two were walking together (both moved the same way), and each person's track number and close-up. The web app writes the event sentence from the facts in the reader's language; `details` keeps an English sentence for logs.
 
+### Evidence pipeline
+
+What each event keeps, and for how long (`app/cv/clips.py`, `app/cv/incidents.py`, `app/services/evidence.py`):
+
+- **Clips.** The processing thread hands every annotated frame it has already encoded for the live stream to a rolling buffer (10 frames per second, so recording costs no extra encoding). A new event takes the last `UNISHIELD_CLIP_PRE_SECONDS` (3) and the next `UNISHIELD_CLIP_POST_SECONDS` (4) of video, written by the evidence thread as `<snapshot>.webm` (VP8 at 600 kbit/s, about 0.5 MB, which every current browser plays). At most three clips are collected at once per camera; an event beyond that keeps its snapshot. `clip_url` on the event points to it; `/api/v1/media` serves it with HTTP range support, so the player can seek.
+- **Merged repeats.** An event of the same rule about the same people within the merge window (5 minutes by default) is counted on the earlier event (`occurrences`, `last_seen_at`) instead of creating a new one. Two sightings are the same person when they share a track, or when the earlier person's track has left the view no more than 20 seconds ago and the two look alike (SigLIP appearance similarity of 0.96 or more). People in view at the same time are never merged: on local footage, different people side by side reached a similarity of 0.97. A repeat of an event that was already reviewed starts a new event.
+- **Retention.** A background clean-up (a minute after start-up, then every `UNISHIELD_EVIDENCE_SWEEP_MINUTES`) deletes the snapshot, close-ups and clip of events older than `retention_days` (90) since they were last seen, and of dismissed events `dismissed_retention_days` (7) after the decision. The event row stays, so counts, dashboards and the review history remain correct; it is marked `evidence_deleted_at`. Files named by UniShield that no event refers to are deleted once they are a day old. Nothing outside the evidence folder, and no file UniShield did not name itself, is ever deleted.
+- **Disk space.** Clips pause while less than `UNISHIELD_EVIDENCE_MIN_FREE_MB` (1024) is free on the evidence disk; snapshots go on, and an event whose snapshot cannot be written is still recorded. `GET /api/v1/policy` reports the space evidence takes, the space left, whether clips are paused, and the latest clean-up.
+
 ### Detection rules
 
 The rules every camera applies live in one database row (`site_policies`), edited by owners and administrators on the web app's **Detection rules** page or through `/api/v1/policy` (`app/cv/policy.py`):
 
 - **Switches.** Gender mixing and uniform on or off for the whole site, and the seconds a man and a woman must stay within a camera's distance.
+- **Evidence.** Clips on or off, the merge window for repeats (`merge_minutes`, 0–60, 0 turns merging off) and how long evidence is kept (`retention_days`, 1–3650; `dismissed_retention_days`, 0–3650). A shorter retention is applied at once.
 - **The uniform in words.** A shirt and up to six allowed trousers, in plain English (normalised to lower case). The built-in words are in the shipped prompt bank; new words are encoded by the SigLIP text encoder, which is loaded on first use. Wording the server cannot encode is refused with 422 before anything is saved.
 - **Strictness.** `relaxed`, `balanced` (the calibrated default) or `strict`, or an exact `uniform_threshold` for advanced use.
 - **Live and audited.** A saved change is applied to every running pipeline within a frame: thresholds and switches at once, and a new wording discards the uniform looks taken under the old one (gender is kept). Every change is recorded as `policy_updated` with the fields before and after.
 - **Preview.** `POST /api/v1/policy/preview` judges the people in a camera's newest analysed frame with a wording that is not saved, one look each, and returns the clean picture with each person's box, gender, uniform verdict and margin.
-- **First start.** The row is created from `UNISHIELD_UNIFORM_*` and `UNISHIELD_MIXING_*`; from then on those settings are not read.
+- **First start.** The row is created from `UNISHIELD_UNIFORM_*`, `UNISHIELD_MIXING_*`, `UNISHIELD_EVIDENCE_CLIPS`, `UNISHIELD_EVENT_MERGE_MINUTES`, `UNISHIELD_EVIDENCE_RETENTION_DAYS` and `UNISHIELD_DISMISSED_RETENTION_DAYS`; from then on those settings are not read.
 
 ### Live video speed
 
@@ -122,7 +132,7 @@ Settings are read from environment variables prefixed `UNISHIELD_`, or from `bac
 | `UNISHIELD_DATABASE_URL` | `sqlite:///backend/unishield.db` (absolute) | SQLAlchemy database URL |
 | `UNISHIELD_DATABASE_AUTO_MIGRATE` | `true` | Apply pending migrations on startup |
 | `UNISHIELD_DATABASE_BACKUP_ON_MIGRATE` | `true` | Copy a SQLite file before migrating its data |
-| `UNISHIELD_MEDIA_DIR` | `backend/static` | Evidence snapshots, served to admin and security at `/api/v1/media/…` |
+| `UNISHIELD_MEDIA_DIR` | `backend/static` | Evidence snapshots, close-ups and clips, served to admin and security at `/api/v1/media/…` |
 | `UNISHIELD_CAMERA_ENABLED` | `true` | Open the registered cameras on startup; when `false`, cameras can still be managed but none is opened |
 | `UNISHIELD_CAMERA_ID` / `_SOURCE` / `_MIRROR` | `webcam` / `0` / `true` | The camera registered on first start when none exists: key, source (webcam index, stream URL or video file) and mirroring |
 | `UNISHIELD_FRAME_WIDTH` / `_HEIGHT` | `640` / `480` | Processing size; frames are scaled to fit inside it, keeping their shape |
@@ -151,7 +161,15 @@ Settings are read from environment variables prefixed `UNISHIELD_`, or from `bac
 | `UNISHIELD_DETECTION_CONFIDENCE` | `0.4` | Custom model: minimum detection score |
 | `UNISHIELD_DETECTION_NMS_IOU` | `0.4` | Custom model: overlap above which two boxes count as the same person |
 | `UNISHIELD_DETECTION_HEAD_EXPANSION` | `0.45` | Custom model: extend boxes upwards by this share of their height |
-| `UNISHIELD_VIOLATION_COOLDOWN_SECONDS` | `60` | Minimum gap between repeated events for the same track |
+| `UNISHIELD_VIOLATION_COOLDOWN_SECONDS` | `60` | Minimum gap between repeated events for the same track (a repeat is counted on the earlier event) |
+| `UNISHIELD_EVIDENCE_CLIPS` | `true` | Save a short clip of each event (first start; then [Detection rules](#detection-rules)) |
+| `UNISHIELD_EVENT_MERGE_MINUTES` | `5` | Repeats about the same people within this time are merged; `0` turns merging off (first start) |
+| `UNISHIELD_EVIDENCE_RETENTION_DAYS` | `90` | Days the evidence of pending and confirmed events is kept (first start) |
+| `UNISHIELD_DISMISSED_RETENTION_DAYS` | `7` | Days the evidence of dismissed events is kept after the decision (first start) |
+| `UNISHIELD_CLIP_PRE_SECONDS` | `3` | Seconds of video before the event in its clip (0–15) |
+| `UNISHIELD_CLIP_POST_SECONDS` | `4` | Seconds of video after the event in its clip (0–15) |
+| `UNISHIELD_EVIDENCE_MIN_FREE_MB` | `1024` | Clips pause while less disk space than this is free |
+| `UNISHIELD_EVIDENCE_SWEEP_MINUTES` | `60` | Minutes between retention clean-ups (1–1440) |
 
 ## API overview
 
@@ -173,7 +191,7 @@ Settings are read from environment variables prefixed `UNISHIELD_`, or from `bac
 | GET, POST | `/api/v1/users` | List (`role`, `search`, `skip`, `limit`) / create users; owners and admins (admins cannot create owners or admins) |
 | GET, PATCH | `/api/v1/users/{id}` | Read / update a user, including role, activation and password reset; owners and admins (only owners change owner and admin accounts) |
 | GET | `/api/v1/audit` | Access log (`action`, `user_id`, `skip`, `limit`); owners and admins |
-| GET | `/api/v1/violations` | List violations, newest first (`status`, `type`, `skip`, `limit`), with their `facts` and close-ups |
+| GET | `/api/v1/violations` | List violations, newest first (`status`, `type`, `skip`, `limit`), with their `facts`, close-ups, clip, repeat count and retention state |
 | GET | `/api/v1/violations/summary?since=` | Counts by policy type and status since a time, plus everything still pending (dashboard) |
 | POST | `/api/v1/violations/{id}/review?status=` | Set status: `pending`, `confirmed` or `dismissed` |
 | — | `/api/v1/attendance_module/...` | Courses, enrollment, sessions, marking, eligibility summaries |
@@ -184,11 +202,11 @@ Settings are read from environment variables prefixed `UNISHIELD_`, or from `bac
 | GET | `/api/v1/cameras/{id}/stream` | Live annotated MJPEG stream of one camera (503 if it is not running) |
 | GET | `/api/v1/cameras/{id}/status` | Live performance of one camera: frame rates, delay, engines, people |
 | GET | `/api/v1/cameras/{id}/snapshot` | The camera's current picture without overlays (JPEG), for drawing zones (503 if it is not running) |
-| GET | `/api/v1/policy` | The site's detection rules; admin and security |
+| GET | `/api/v1/policy` | The site's detection rules and evidence settings, with evidence storage and the latest clean-up; admin and security |
 | PATCH | `/api/v1/policy` | Change them (applied live to every camera, audited); owners and admins |
 | POST | `/api/v1/policy/preview` | Judge a running camera's current picture by an unsaved uniform wording; owners and admins |
 | GET | `/api/v1/video_feed`, `/api/v1/video_feed/status` | Stream and performance of the default camera (the first one running) |
-| GET | `/api/v1/media/{path}` | Evidence image (admin and security only) |
+| GET | `/api/v1/media/{path}` | Evidence image or clip (WebM, with range requests); admin and security only |
 | WS | `/ws/live-alerts` | Placeholder echo socket for admin and security; real alerts arrive in Module 16 |
 
 Every endpoint except `/` and `/health/*` requires a signed-in user, and most require a specific role. See [Authentication](../docs/authentication.md) for the permission matrix, token design and production checklist.

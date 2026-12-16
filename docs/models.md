@@ -47,7 +47,7 @@ None of the default models were trained on student footage, and none of them sen
    - **Mixing.** Distance in metres is estimated from the lens's field of view and each person's height in the image, assuming an average height of 1.7 m, and multiplied by the camera's distance correction (see [calibrating each camera](deployment.md#calibrating-each-camera)). A man and a woman closer than the camera's mixing distance for the minimum time raise one event per pair. When both have moved at least 0.15 m on the ground since they came close (people standing still drift by less than 0.1 m), in about the same direction and at similar speeds, the event says they were walking together. This needs a fixed camera, as on a campus: a camera that pans to follow two people, as in much stock footage, sees them as standing.
    - **Uniform.** A man whose uniform score stays below the threshold raises one event.
 
-   Repeated events for the same person are suppressed for the cooldown period.
+   Repeated events for the same person are suppressed for the cooldown period, and a repeat after it is counted on the earlier event (see the [evidence pipeline](../backend/README.md#evidence-pipeline)).
 
 Only people standing inside a camera's watch zones, and outside its ignore zones, are checked; the others are tracked and drawn as "Not watched" but never looked at. People who cannot be judged fairly are not judged. Gender needs at least 96 pixels of body height. The uniform needs at least 240 pixels, and the whole person inside the frame: someone cut off by an edge of the picture shows only part of their clothes, so no uniform verdict is given for them.
 

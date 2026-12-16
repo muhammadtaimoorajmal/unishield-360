@@ -36,8 +36,15 @@ class TrackEvidence:
     uniform: deque[float] = field(default_factory=deque)
     last_sample: float | None = None
     samples: int = 0
+    #: Running average of the person's appearance embeddings (unit length).
+    appearance: np.ndarray | None = None
 
     def add(self, observation: Observation, at: float) -> None:
+        if observation.appearance is not None:
+            look = observation.appearance
+            mixed = look if self.appearance is None else 0.7 * self.appearance + 0.3 * look
+            norm = float(np.linalg.norm(mixed))
+            self.appearance = mixed / norm if norm > 0 else None
         self.male.append(observation.male_margin)
         while len(self.male) > self.window:
             self.male.popleft()
@@ -94,6 +101,11 @@ class EvidenceBook:
         if agreeing < self.gender_agreement * len(evidence.male):
             return None
         return Gender.MALE if score > 0 else Gender.FEMALE
+
+    def appearance(self, track_id: int) -> np.ndarray | None:
+        """What the person looks like (unit-length embedding), once seen by the recogniser."""
+        evidence = self.tracks.get(track_id)
+        return evidence.appearance if evidence is not None else None
 
     def leans_male(self, track_id: int) -> bool:
         """Whether the first look suggests a man (worth looking at his clothing)."""

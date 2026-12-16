@@ -12,7 +12,10 @@ Two threads keep live video smooth and current:
 
 When processing is slower than the camera, frames are dropped (and counted) instead
 of queued, so the picture on screen is never more than one frame behind. Events are
-written to disk and the database on a third, background thread.
+written to disk and the database on a background evidence thread: a snapshot, a
+close-up of each person and a short clip of the seconds around the event
+(:mod:`app.cv.clips`). An event about the same people as a recent one is recorded as a
+repeat of it instead of a new event (:mod:`app.cv.incidents`).
 
 Lifecycle: the camera is opened when :meth:`VideoPipeline.start` is called (never at
 import time) and is reopened automatically after failures. A video file used as a
@@ -23,9 +26,11 @@ Each processed frame is JPEG-encoded once and shared with every MJPEG viewer.
 from __future__ import annotations
 
 import logging
+import shutil
 import threading
 import time
 import uuid
+from collections import OrderedDict
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -37,8 +42,10 @@ import cv2
 import numpy as np
 from sqlalchemy.orm import Session
 
+from app.cv.clips import CLIP_SUFFIX, Clip, ClipBuffer, write_clip
 from app.cv.detector import Detection
 from app.cv.evidence import EvidenceBook
+from app.cv.incidents import IncidentBook, Subject
 from app.cv.proximity import CameraModel, GenderMixingAnalyzer
 from app.cv.recognition import (
     UNIFORM_VIEWS,
@@ -53,8 +60,9 @@ from app.cv.sources import mask_source
 from app.cv.taxonomy import ClassMeaning, Gender
 from app.cv.tracker import ByteTracker
 from app.cv.zones import ZoneMap
+from app.db.base import utcnow
 from app.models import Violation
-from app.models.enums import ViolationType
+from app.models.enums import ViolationStatus, ViolationType
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +90,12 @@ TEAL, SLATE = (170, 150, 20), (110, 100, 90)
 CROP_MARGIN = 0.12
 #: Margin given to one detection of the custom model's policy classes.
 CLASS_EVIDENCE = 0.05
+#: Free disk space below which clips are no longer written (snapshots still are).
+DEFAULT_MIN_FREE_BYTES = 1024**3
+#: Seconds between two warnings about low disk space.
+LOW_DISK_WARNING_SECONDS = 600.0
+#: Recorded events remembered by the evidence thread, so repeats and clips find them.
+RECORDED_MEMORY = 512
 
 
 @dataclass(slots=True)
@@ -95,6 +109,10 @@ class PolicyEvent:
     facts: dict[str, Any] = field(default_factory=dict)
     #: A close-up of each person involved: (role, track id, image).
     crops: list[tuple[str, int, np.ndarray]] = field(default_factory=list)
+    #: Identifies the event until it is stored (clips and repeats refer to it).
+    key: str = field(default_factory=lambda: uuid.uuid4().hex)
+    #: Key of the earlier event about the same people that this one repeats.
+    repeat_of: str | None = None
 
 
 @dataclass(slots=True)
@@ -298,6 +316,11 @@ class VideoPipeline:
         reconnect_seconds: float = 5.0,
         head_expansion: float = DEFAULT_HEAD_EXPANSION,
         jpeg_quality: int = DEFAULT_JPEG_QUALITY,
+        clips_enabled: bool = True,
+        clip_pre_seconds: float = 3.0,
+        clip_post_seconds: float = 4.0,
+        merge_seconds: float = 300.0,
+        min_free_bytes: int = DEFAULT_MIN_FREE_BYTES,
     ) -> None:
         """Create a pipeline; nothing is opened until :meth:`start`.
 
@@ -350,8 +373,17 @@ class VideoPipeline:
             distance_m=mixing_distance_m, min_seconds=mixing_min_seconds
         )
         self.worker = RecognitionWorker(recognizer) if recognizer is not None else None
+        #: Whether events get a short clip of the seconds around them.
+        self.clips_enabled = clips_enabled
+        self.clips = ClipBuffer(clip_pre_seconds, clip_post_seconds)
+        self.incidents = IncidentBook(window_seconds=merge_seconds)
+        self.min_free_bytes = min_free_bytes
 
         self._cooldowns: dict[str, float] = {}
+        # Events stored by the evidence thread (and used only there): key → (violation
+        # id, file stem), so a clip or a repeat finds the event it belongs to.
+        self._recorded: OrderedDict[str, tuple[int, str]] = OrderedDict()
+        self._low_disk_warned = float("-inf")
         # Set when the uniform is described differently: uniform looks taken before
         # the processing thread picks it up (``_uniform_since``) no longer count.
         self._uniform_reset = False
@@ -417,6 +449,8 @@ class VideoPipeline:
         if self.worker is not None:
             self.worker.stop(timeout)
         self._release_capture()
+        for clip in self.clips.flush():  # keep what the clips of recent events have so far
+            self._submit_clip(clip)
         if self._recorder is not None:
             self._recorder.shutdown(wait=True)  # finish writing events already raised
             self._recorder = None
@@ -437,6 +471,8 @@ class VideoPipeline:
         uniform_threshold: float | None = None,
         uniform_description: str | None = None,
         reset_uniform: bool = False,
+        clips_enabled: bool | None = None,
+        merge_seconds: float | None = None,
     ) -> None:
         """Change the camera's rules and zones while it runs (no restart, no lost tracks).
 
@@ -464,6 +500,10 @@ class VideoPipeline:
             self.uniform_enabled = uniform_enabled
         if mixing_enabled is not None:
             self.mixing_enabled = mixing_enabled
+        if clips_enabled is not None:
+            self.clips_enabled = clips_enabled
+        if merge_seconds is not None:
+            self.incidents.window_seconds = merge_seconds
 
     @property
     def running(self) -> bool:
@@ -730,9 +770,15 @@ class VideoPipeline:
             last_seq, frame, captured_at = claimed
             try:
                 annotated, events = self.process_frame(frame)
+                now = time.monotonic()
                 for event in events:
                     self._submit(event)
-                self._publish(annotated, captured_at)
+                    if self.clips_enabled and event.repeat_of is None:
+                        self.clips.start(event.key, now)
+                jpeg = self._publish(annotated, captured_at)
+                if jpeg is not None:
+                    for clip in self.clips.add(jpeg, now):
+                        self._submit_clip(clip)
             except Exception:  # keep the worker alive; one bad frame must not stop monitoring
                 logger.exception("Error while processing a frame")
                 self._status.last_error = "frame processing error (see logs)"
@@ -746,20 +792,28 @@ class VideoPipeline:
             status.people = 0
             self._frame_interval = 0.0
 
-    def _submit(self, event: PolicyEvent) -> None:
-        """Record an event in the background, so disk and database never stall the video."""
+    def _in_background(self, job: Callable[[Any], None], item: Any) -> None:
+        """Run ``job`` on the evidence thread, so disk and database never stall the video."""
         if self._recorder is None:
-            self._record(event)
+            job(item)
             return
         try:
-            self._recorder.submit(self._record, event)
+            self._recorder.submit(job, item)
         except RuntimeError:  # shutting down
-            self._record(event)
+            job(item)
 
-    def _publish(self, frame: np.ndarray, captured_at: float | None = None) -> None:
+    def _submit(self, event: PolicyEvent) -> None:
+        self._in_background(self._record, event)
+
+    def _submit_clip(self, clip: Clip) -> None:
+        self._in_background(self._save_clip, clip)
+
+    def _publish(self, frame: np.ndarray, captured_at: float | None = None) -> bytes | None:
+        """Share the annotated frame with every viewer; returns it as JPEG."""
         ok, buffer = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_quality])
         if not ok:
-            return
+            return None
+        jpeg = buffer.tobytes()
         now = time.monotonic()
         status = self._status
         if status.last_frame_at is not None:
@@ -770,9 +824,10 @@ class VideoPipeline:
         status.last_frame_at = now
         status.frames_processed += 1
         with self._frame_cond:
-            self._jpeg = buffer.tobytes()
+            self._jpeg = jpeg
             self._frame_seq += 1
             self._frame_cond.notify_all()
+        return jpeg
 
     # ------------------------------------------------------------------ analysis
     def _cooldown_ok(self, key: str, now: float) -> bool:
@@ -792,7 +847,9 @@ class VideoPipeline:
             assert self.worker is not None
             for track_id, observation, at in self.worker.drain():
                 if at < self._uniform_since:  # judged by the previous uniform wording
-                    observation = Observation(observation.male_margin)
+                    observation = Observation(
+                        observation.male_margin, appearance=observation.appearance
+                    )
                 self.evidence.add(track_id, observation, at)
 
         wanted: list[tuple[float, int, dict[str, Any]]] = []
@@ -885,6 +942,9 @@ class VideoPipeline:
                 self.evidence.add(obj["track_id"], observation, now)
             people.append(obj)
         self.evidence.forget(self.tracker.active_ids())
+        self.incidents.update(
+            [p["track_id"] for p in people] + [o["track_id"] for o in outside], now
+        )
 
         if self.recognizer is not None and people:
             self._recognise(original, people, scale, now)
@@ -955,21 +1015,46 @@ class VideoPipeline:
         self._status.people = len(people)
         self._last_look = (original, scale, (w, h), [(p["track_id"], p["box"]) for p in people])
 
-        # Snapshots are taken after all overlays are drawn.
         for event in events:
-            event.frame = frame.copy()
+            event.repeat_of = self.incidents.observe(
+                event.key, event.facts["rule"], self._subjects(event), now
+            )
+            # Snapshots are taken after all overlays are drawn (a repeat needs none).
+            event.frame = frame if event.repeat_of is not None else frame.copy()
         return frame, events
 
+    def _subjects(self, event: PolicyEvent) -> list[Subject]:
+        return [
+            Subject(p["role"], p["track"], self.evidence.appearance(p["track"]))
+            for p in event.facts.get("people", [])
+        ]
+
     def _record(self, event: PolicyEvent) -> None:
+        """Store an event: a new one with its evidence, or a repeat of an earlier one."""
+        try:
+            if event.repeat_of is not None and self._record_repeat(event):
+                return
+            recorded = self._record_new(event)
+            if recorded is not None and event.repeat_of is not None:
+                # The earlier event can no longer take repeats (it was reviewed): this
+                # one takes its place for the repeats that follow.
+                self._remember(event.repeat_of, recorded)
+        except Exception:
+            logger.exception("Failed to record %s event", event.type.value)
+
+    def _record_new(self, event: PolicyEvent) -> tuple[int, str] | None:
         filename = snapshot_filename(event.type.value)
+        stem = Path(filename).stem
         facts = {**event.facts, "people": [dict(p) for p in event.facts.get("people", [])]}
+        snapshot: str | None = None
         try:
             self.snapshot_dir.mkdir(parents=True, exist_ok=True)
-            if not cv2.imwrite(str(self.snapshot_dir / filename), event.frame):
-                raise OSError(f"could not write snapshot {filename}")
+            if cv2.imwrite(str(self.snapshot_dir / filename), event.frame):
+                snapshot = f"{self.snapshot_prefix}/{filename}"
+            else:  # e.g. the disk is full: the event is still worth reviewing
+                logger.warning("Could not write snapshot %s", filename)
             # A close-up of each person next to the snapshot: "<snapshot>_man.jpg".
-            stem = Path(filename).stem
-            for role, track_id, image in event.crops:
+            for role, track_id, image in event.crops if snapshot else ():
                 name = f"{stem}_{role}.jpg"
                 if not cv2.imwrite(str(self.snapshot_dir / name), image):
                     logger.warning("Could not write evidence crop %s", name)
@@ -977,18 +1062,94 @@ class VideoPipeline:
                 for person in facts["people"]:
                     if person.get("track") == track_id:
                         person["crop"] = f"{self.snapshot_prefix}/{name}"
+        except (OSError, cv2.error):
+            logger.exception("Could not write the evidence of a %s event", event.type.value)
+        if self.session_factory is None:
+            return None
+        with self.session_factory() as db:
+            violation = Violation(
+                type=event.type.value,
+                camera_id=self.camera_id,
+                snapshot_path=snapshot,
+                confidence_score=round(event.confidence, 4),
+                details=event.details,
+                facts=facts or None,
+            )
+            db.add(violation)
+            db.commit()
+            recorded = (violation.id, stem)
+        self._remember(event.key, recorded)
+        logger.info("Recorded %s event: %s", event.type.value, event.details)
+        return recorded
+
+    def _record_repeat(self, event: PolicyEvent) -> bool:
+        """Count ``event`` as a repeat of the earlier event; ``False`` if that cannot be
+        done (the earlier event was reviewed, its evidence deleted or never stored)."""
+        assert event.repeat_of is not None
+        earlier = self._recorded.get(event.repeat_of)
+        if earlier is None or self.session_factory is None:
+            return False
+        with self.session_factory() as db:
+            violation = db.get(Violation, earlier[0])
+            if (
+                violation is None
+                or violation.status != ViolationStatus.PENDING
+                or violation.evidence_deleted_at is not None
+            ):
+                return False
+            violation.occurrences = (violation.occurrences or 1) + 1
+            violation.last_seen_at = utcnow()
+            confidence = round(event.confidence, 4)
+            if violation.confidence_score is None or confidence > violation.confidence_score:
+                violation.confidence_score = confidence
+            db.commit()
+            count = violation.occurrences
+        self._remember(event.key, earlier)
+        logger.info("Event %s seen again (%d times): %s", earlier[0], count, event.details)
+        return True
+
+    def _remember(self, key: str, recorded: tuple[int, str]) -> None:
+        self._recorded[key] = recorded
+        self._recorded.move_to_end(key)
+        while len(self._recorded) > RECORDED_MEMORY:
+            self._recorded.popitem(last=False)
+
+    def _disk_has_room(self) -> bool:
+        try:
+            free = shutil.disk_usage(self.snapshot_dir).free
+        except OSError:
+            return True  # the folder is created with the first snapshot
+        if free >= self.min_free_bytes:
+            return True
+        now = time.monotonic()
+        if now - self._low_disk_warned >= LOW_DISK_WARNING_SECONDS:
+            self._low_disk_warned = now
+            logger.warning(
+                "Only %.0f MB free for evidence; clips are paused until space is freed",
+                free / 1024**2,
+            )
+        return False
+
+    def _save_clip(self, clip: Clip) -> None:
+        """Write a finished clip next to its event's snapshot and link it to the event."""
+        recorded = self._recorded.get(clip.key)
+        if recorded is None or len(clip.frames) < 2 or self.session_factory is None:
+            return
+        violation_id, stem = recorded
+        try:
+            if not self._disk_has_room():
+                return
+            name = f"{stem}{CLIP_SUFFIX}"
+            if not write_clip(self.snapshot_dir / name, [f for _, f in clip.frames], clip.fps):
+                logger.warning("Could not write the clip of event %s", violation_id)
+                return
             with self.session_factory() as db:
-                db.add(
-                    Violation(
-                        type=event.type.value,
-                        camera_id=self.camera_id,
-                        snapshot_path=f"{self.snapshot_prefix}/{filename}",
-                        confidence_score=round(event.confidence, 4),
-                        details=event.details,
-                        facts=facts or None,
-                    )
-                )
+                violation = db.get(Violation, violation_id)
+                if violation is None or violation.evidence_deleted_at is not None:
+                    (self.snapshot_dir / name).unlink(missing_ok=True)
+                    return
+                violation.clip_path = f"{self.snapshot_prefix}/{name}"
                 db.commit()
-            logger.info("Recorded %s event: %s", event.type.value, event.details)
+            logger.info("Saved a %.1f s clip of event %s", clip.seconds, violation_id)
         except Exception:
-            logger.exception("Failed to record %s event", event.type.value)
+            logger.exception("Failed to save the clip of event %s", violation_id)

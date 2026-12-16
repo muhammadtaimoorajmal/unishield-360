@@ -104,6 +104,15 @@ export type Violation = {
   facts: EventFacts | null;
   reviewed_by_id: number | null;
   reviewed_at: string | null;
+  /** Short video of the seconds around the event (requires a monitoring role). */
+  clip_path: string | null;
+  clip_url: string | null;
+  /** How many times the same people raised it; repeats are merged into one event. */
+  occurrences: number;
+  /** When it was last seen again (null while it happened once). */
+  last_seen_at: string | null;
+  /** When the retention policy deleted its snapshot, close-ups and clip. */
+  evidence_deleted_at: string | null;
 };
 
 export type EventPerson = {
@@ -247,6 +256,21 @@ export type AuditAction =
 export type Strictness = "relaxed" | "balanced" | "strict" | "custom";
 
 /** The detection rules every camera applies (GET /api/v1/policy). */
+/** Disk space taken by evidence, and the latest retention clean-up. */
+export type EvidenceStatus = {
+  files: number;
+  bytes: number;
+  free_bytes: number | null;
+  total_bytes: number | null;
+  /** Whether this server can write clips (its video encoder supports WebM). */
+  clips_available: boolean;
+  /** Clips are paused because the disk is nearly full (snapshots go on). */
+  clips_paused: boolean;
+  last_cleanup_at: string | null;
+  last_cleanup_events: number;
+  last_cleanup_files: number;
+};
+
 export type SitePolicy = {
   uniform_enabled: boolean;
   /** What men wear on top, in plain English words, e.g. "white shirt". */
@@ -260,6 +284,15 @@ export type SitePolicy = {
   mixing_enabled: boolean;
   /** Seconds a man and a woman must stay within the distance before an event. */
   mixing_min_seconds: number;
+  /** Whether events get a short clip of the seconds around them. */
+  clips_enabled: boolean;
+  /** Minutes within which an event about the same people counts as a repeat (0: off). */
+  merge_minutes: number;
+  /** Days the evidence of pending and confirmed events is kept. */
+  retention_days: number;
+  /** Days the evidence of a dismissed event is kept after the decision. */
+  dismissed_retention_days: number;
+  evidence: EvidenceStatus;
   /** Whether new words can be used (the optional text encoder is installed). */
   rewording_available: boolean;
   default_top: string;

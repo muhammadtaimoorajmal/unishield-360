@@ -6,6 +6,29 @@ Each `0.N.0` release corresponds to roadmap module *N* (see [`docs/roadmap.md`](
 
 ## [Unreleased]
 
+## [0.15.0] — 2026-12-16 · Module 15: Evidence pipeline
+
+Each event now comes with a short clip, repeats of the same people no longer fill the review queue, and evidence is deleted automatically when the institution's retention period has passed.
+
+### Added
+
+- **Event clips.** Every new event keeps about seven seconds of the annotated video (three before it, four after), written in the background as a WebM file of about 0.5 MB and played in the review queue next to the snapshot. Recording reuses the frames already encoded for the live stream, so it costs the video nothing: live video stayed at 23 frames per second on a laptop CPU while clips were written. `clip_url` on each event; `/api/v1/media` serves clips with range requests so the player can seek.
+- **Repeats merged into one event.** An event about the same people within the merge window (5 minutes by default) is counted on the earlier event, shown as *Seen 5×* with the time it was last seen, instead of a new card. Two sightings are the same person when they share a track, or when the earlier person left the view no more than 20 seconds ago and the two look alike (SigLIP appearance similarity of at least 0.96). People in view at the same time are never merged: on local footage, different people side by side reached a similarity of 0.97, so appearance alone is not trusted. A repeat of an event already reviewed starts a new event. On a looping campus clip, two men out of uniform produced two events seen 19 and 13 times, instead of 32 cards.
+- **Evidence retention.** Evidence of pending and confirmed events is deleted 90 days after they were last seen, and of dismissed events 7 days after the decision (both configurable). A background clean-up runs a minute after start-up, then every hour, and at once when the retention is shortened. The event and its review stay on record, marked *Evidence deleted*, so statistics stay complete. Files UniShield wrote that no event refers to are removed after a day; nothing outside the evidence folder, and no file UniShield did not name, is ever deleted.
+- **Evidence card on the Detection rules page**: clips on or off, the merge window, both retention periods, the disk space evidence takes and has left, and the latest clean-up. Changes are recorded in the access log. English and Urdu.
+- Migration `0009`: `clip_path`, `occurrences`, `last_seen_at` and `evidence_deleted_at` on events; the evidence settings on `site_policies`. New settings `UNISHIELD_EVIDENCE_CLIPS`, `UNISHIELD_EVENT_MERGE_MINUTES`, `UNISHIELD_EVIDENCE_RETENTION_DAYS`, `UNISHIELD_DISMISSED_RETENTION_DAYS` (first start), `UNISHIELD_CLIP_PRE_SECONDS`, `UNISHIELD_CLIP_POST_SECONDS`, `UNISHIELD_EVIDENCE_MIN_FREE_MB` and `UNISHIELD_EVIDENCE_SWEEP_MINUTES`.
+
+### Changed
+
+- A man who stays out of uniform in view no longer raises a new event after every cooldown; each repeat is counted on his first event.
+- Clips pause while less than 1 GB is free on the evidence disk, and the Detection rules page says so; snapshots go on.
+- Media responses carry their exact content type and `X-Content-Type-Options: nosniff`.
+
+### Fixed
+
+- An event whose snapshot could not be written (a full disk, for example) was lost entirely. It is now recorded without the snapshot.
+- The *Time together before an event* field on the Detection rules page was not linked to its label for screen readers, and showed no message when out of range.
+
 ## [0.14.0] — 2026-12-16 · Module 14: Detection rules in the web app
 
 Administrators now set the rules every camera applies from the web app, describe the men's uniform in their own words, and see how a wording judges the people on a camera before saving it.
@@ -491,7 +514,8 @@ End to end, the live pipeline on that laptop runs at the camera's full 30 frames
 - Obsolete scripts: a broken seed script, an ad-hoc migration, scratch test scripts and an empty `test.db`.
 - Orphaned bytecode from deleted classifiers and unused `create-next-app` assets.
 
-[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.11.1...v0.12.0

@@ -38,7 +38,7 @@ Campus compliance, monitoring and attendance intelligence.<br/>
 ---
 
 > [!NOTE]
-> **Pre-release, version 0.14.** The platform core (accounts and roles, access governance, English and Urdu, the review queue, attendance and eligibility, containerised deployment), live gender-mixing and uniform detection on any camera, management of any number of cameras, per-camera zones and calibration, and detection rules edited in the web app with a live preview work today. Real-time alerts, the control room and face attendance are being completed module by module towards **v1.0**. Every capability's status is stated in the [table below](#capabilities) and in the [roadmap](docs/roadmap.md).
+> **Pre-release, version 0.15.** The platform core (accounts and roles, access governance, English and Urdu, the review queue, attendance and eligibility, containerised deployment), live gender-mixing and uniform detection on any camera, management of any number of cameras, per-camera zones and calibration, detection rules edited in the web app with a live preview, and an evidence pipeline with short clips, merged repeats and automatic retention work today. Real-time alerts, the control room and face attendance are being completed module by module towards **v1.0**. Every capability's status is stated in the [table below](#capabilities) and in the [roadmap](docs/roadmap.md).
 
 ## Why UniShield 360
 
@@ -70,13 +70,14 @@ Administrators and security officers watch every camera from one screen, with de
 | **Gender-mixing monitoring** | A man and a woman within 5 m for at least 1 second, including walking together (recognised from shared movement); one event per pair, with the snapshot and a close-up of each person, sent to the security review queue | 🟢 v0.11.0, distance in metres from the lens and body height; per-camera distance, calibration and zones in v0.13.0 |
 | **Uniform compliance (men only)** | Men not in a white shirt with grey or black trousers flagged with snapshot evidence, after several looks agree; women never evaluated; the uniform is described in words and can be changed without retraining | 🟢 v0.11.0; edited in the web app with a live preview in v0.14.0 |
 | **Detection rules** | Administrators describe the men's uniform in plain words, choose relaxed, balanced or strict judging, switch each rule on or off for every camera and set the mixing minimum time; **Try it on a camera** shows how an unsaved wording judges the people in view; changes reach every running camera within a second and are recorded in the access log | 🟢 v0.14.0 |
+| **Evidence pipeline** | Each event keeps a snapshot, a close-up of every person and a short clip of the seconds before and after it, played in the review queue; repeats of the same people are merged into one event ("Seen 5×") instead of filling the queue; evidence is deleted automatically after a configurable number of days (sooner for dismissed events), while the event and its review stay on record; clips pause when the disk is nearly full | 🟢 v0.15.0 |
 | **Perception engine** | YOLOX person detection, ByteTrack tracking, SigLIP gender and uniform recognition on a background thread; any camera, portrait or landscape, up to 4K ([models](docs/models.md)) | 🟢 v0.11.0 |
 | **Camera management** | Webcams, network cameras (RTSP/HTTP) and video files added, edited and switched on or off in the web app; one pipeline per camera with shared models, automatic reconnection, live state and frame rate per camera; stream passwords never shown or logged | 🟢 v0.12.0 |
 | **Zones and site calibration** | Watch and ignore zones drawn on each camera's picture (a public road, a reception desk or a poster is never checked); rules, mixing distance and a distance correction per camera, applied live without a restart | 🟢 v0.13.0 |
 | **Scenario testing** | Play labelled clips through the live pipeline and score every expected event; JSON reports and event snapshots ([guide](docs/scenario-testing.md)) | 🟢 v0.11.0 |
 | **Fast inference engine** | ONNX Runtime by default, Intel OpenVINO for Intel GPUs and NPUs, CUDA and DirectML when installed, OpenCV as the fallback; chosen automatically. Newest-frame capture, background evidence writing, and live frame rate, delay and detection time on the monitoring page | 🟢 v0.10.0 ([benchmarks](docs/model-evaluation.md#speed)) |
 | **Custom detector tooling** | For institutions that train their own policy-class detector: leakage-safe test sets, per-class accuracy with confidence intervals, reproducible training and export | 🟢 v0.9.0 ([guide](docs/model-evaluation.md)) |
-| **Security review** | Review queue with evidence viewer, close-ups of the people involved, status and policy filters; confirm, dismiss or reopen with undo; reviewer and time recorded; event descriptions in English and Urdu | 🟢 v0.6.0, close-ups and translated descriptions in v0.13.0 |
+| **Security review** | Review queue with evidence viewer, event clips, close-ups of the people involved, repeat counts, status and policy filters; confirm, dismiss or reopen with undo; reviewer and time recorded; event descriptions in English and Urdu | 🟢 v0.6.0, close-ups and translated descriptions in v0.13.0, clips and repeat counts in v0.15.0 |
 | **Attendance management** | Courses, automatic N-week timetables, theory and lab enrollment, per-session marking | 🟢 Manual marking. Corrections and locking: Modules 21–23 |
 | **Exam eligibility** | Attendance percentage per course and component, with eligible, at-risk and not-eligible bands | 🟢 Working. Counting rules refined in Module 24 |
 | **Face-recognition attendance** | Consent-based enrollment, automatic attendance from classroom cameras, instructor review of uncertain matches | ⚪ Modules 18–20 |
@@ -149,7 +150,7 @@ flowchart LR
 
     subgraph Storage["Storage"]
         DB[(PostgreSQL)]
-        EV[[Evidence snapshots]]
+        EV[[Evidence<br/>snapshots · close-ups · clips]]
     end
 
     subgraph Web["Web app · Next.js"]
@@ -169,8 +170,8 @@ flowchart LR
 2. The frame is scaled to the processing size without changing its shape, and **YOLOX** finds every person in it, on the fastest engine available (an Intel GPU through OpenVINO, ONNX Runtime on the CPU, or CUDA/DirectML).
 3. **ByteTrack** follows each person from frame to frame with a stable id, even through short occlusions.
 4. A background thread crops each person from the full-resolution frame and asks **SigLIP** whether they look like a man or a woman and, for men, whether they wear the uniform. Each person's last eight looks are combined, so one bad frame never flips a decision, and the video never waits.
-5. Policy rules raise an event when a man and a woman stay within 5 m of each other for a second (distance estimated in metres from the lens and the people's height in the picture), or when a man is not in uniform. Repeated events for the same people are suppressed for a cooldown period.
-6. Each event is stored in the background, with a snapshot, and appears in the **review queue**, where a security officer confirms or dismisses it.
+5. Policy rules raise an event when a man and a woman stay within 5 m of each other for a second (distance estimated in metres from the lens and the people's height in the picture), or when a man is not in uniform. An event about the same people as a recent one is counted on that event instead of raising a new one, even when a person's track was briefly lost.
+6. Each event is stored in the background, with a snapshot, a close-up of each person and a few seconds of video from before and after it, and appears in the **review queue**, where a security officer confirms or dismisses it. Evidence is deleted automatically once the institution's retention period has passed.
 
 The current and target designs are described in [docs/architecture.md](docs/architecture.md).
 
@@ -323,7 +324,7 @@ UniShield 360 is delivered in **30 modules across six phases**. Every module is 
 | --- | --- | --- | --- |
 | 1 · Foundation | 1–6 | Repository, backend architecture, database and migrations, authentication, CI/CD and Docker, design system | ✅ Complete |
 | 2 · Platform | 7–8 | Platform owner and access governance, English and Urdu | ✅ Complete |
-| 3 · Vision control room | 9–17 | Class taxonomy and evaluation, inference engines, perception engine, camera workers, gender-mixing and uniform engines, evidence, real-time alerts, control room | 🔄 In progress (Modules 9–14 ✅) |
+| 3 · Vision control room | 9–17 | Class taxonomy and evaluation, inference engines, perception engine, camera workers, gender-mixing and uniform engines, evidence, real-time alerts, control room | 🔄 In progress (Modules 9–15 ✅) |
 | 4 · Face attendance | 18–20 | Consent-based enrollment, recognition engine, automated attendance with review | ⏳ |
 | 5 · Academic core | 21–25 | Semesters and timetables, people and enrollment, attendance marking, eligibility, reports and student portal | ⏳ |
 | 6 · Ship | 26–30 | Analytics, data governance, end-to-end testing, hardening, v1.0.0 | ⏳ |
@@ -339,7 +340,7 @@ UniShield 360 processes images of people, and some of its features involve sensi
 - **Measured accuracy.** The models are evaluated on footage they have never seen, the method and its limits are published, and institutions can repeat the test on their own cameras.
 - **Appearance, not identity.** Gender is inferred from how a person looks and can be wrong, which is one more reason every event goes to a reviewer ([limitations](docs/models.md#limitations)).
 - **Consent for biometrics.** Face recognition (Modules 18–20) will require explicit enrollment consent, encrypted storage of templates and a manual fallback.
-- **Data minimisation.** Evidence and biometric data stay on the institution's servers and will follow configurable retention limits (Module 15 and Module 27).
+- **Data minimisation.** Evidence and biometric data stay on the institution's servers. Evidence is deleted automatically after a retention period the institution sets (dismissed events sooner); biometric data will follow the same rule (Module 27).
 - **Institutional approval.** Each deployment must be approved by the institution and comply with local privacy and data-protection law.
 
 ## Contributing and security

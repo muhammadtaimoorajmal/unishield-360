@@ -86,6 +86,10 @@ erDiagram
         enum status "pending | confirmed | dismissed"
         string details "English sentence"
         json facts "rule, distance, people, close-ups"
+        string clip_path "short video, or NULL"
+        int occurrences ">= 1, repeats merged"
+        datetime last_seen_at "UTC or NULL"
+        datetime evidence_deleted_at "retention, UTC or NULL"
         int reviewed_by_id FK "SET NULL"
         datetime reviewed_at "UTC"
     }
@@ -124,6 +128,10 @@ erDiagram
         float uniform_threshold "-0.2..0.2"
         bool mixing_enabled
         float mixing_min_seconds "0..60"
+        bool clips_enabled
+        int merge_minutes "0..60"
+        int retention_days "1..3650"
+        int dismissed_retention_days "0..3650"
         datetime updated_at "UTC"
         int updated_by_id FK "SET NULL"
         string updated_by_name "kept after deletion"
@@ -151,10 +159,10 @@ erDiagram
 | Required values are present | `NOT NULL` on names, codes, types, statuses, dates and timestamps |
 | A student is enrolled in a course at most once | `UNIQUE (student_id, course_id)` |
 | A student has at most one attendance record per session | `UNIQUE (session_id, student_id)` |
-| Hours are non-negative; a semester is 1–52 weeks; absences ≥ 0; confidence in [0, 1] | `CHECK` constraints |
+| Hours are non-negative; a semester is 1–52 weeks; absences ≥ 0; confidence in [0, 1]; an event happened at least once | `CHECK` constraints |
 | No orphaned rows | Foreign keys with `ON DELETE CASCADE`. Deleting a course removes its enrollments, sessions and attendance; deleting a user removes their enrollments and attendance |
 | Deleting an instructor keeps their sessions | `class_sessions.instructor_id` uses `ON DELETE SET NULL` |
-| There is one set of detection rules | `site_policies` accepts only the row with `id = 1`; threshold and minimum time are range-checked |
+| There is one set of detection rules | `site_policies` accepts only the row with `id = 1`; threshold, minimum time, merge window and retention periods are range-checked |
 | The access history outlives the accounts it mentions | `audit_events.actor_id` and `target_id` use `ON DELETE SET NULL`; the names are copied into the event |
 
 SQLite ignores foreign keys unless asked, so every connection enables `PRAGMA foreign_keys=ON`. File databases also use write-ahead logging (`journal_mode=WAL`) and a 5-second busy timeout, so the API and the video-pipeline thread can read and write at the same time.
@@ -179,6 +187,7 @@ All timestamps are stored as UTC (naive `TIMESTAMP` columns, one convention on e
 | `0006` cameras | The `cameras` table (the camera registry) and the camera audit actions |
 | `0007` site calibration | Per-camera rules, mixing distance, distance correction and zones on `cameras` (existing cameras get the defaults), and `violations.facts` |
 | `0008` site policy | The `site_policies` table (the detection rules edited in the web app, filled from the settings on first start) and the `policy_updated` audit action |
+| `0009` evidence | Event clips, merged repeats (`occurrences`, `last_seen_at`) and retention (`evidence_deleted_at`) on `violations`; the evidence settings on `site_policies` (existing installations get clips on, a 5-minute merge window, 90 days and 7 days for dismissed events) |
 
 ### Applying migrations
 

@@ -17,8 +17,19 @@ import { formatNumber, timeAgo } from "@/lib/format";
 import type { SitePolicy } from "@/lib/types";
 import { useApiQuery } from "@/lib/use-api";
 
-import { type Draft, MAX_BOTTOMS, cleanWords, draftOf, sameDraft, validWords, wordingBody } from "./draft";
+import {
+  type Draft,
+  MAX_BOTTOMS,
+  cleanWords,
+  draftOf,
+  sameDraft,
+  validWords,
+  wholeNumber,
+  wordingBody,
+} from "./draft";
+import { EVIDENCE_LIMITS, EvidenceSettings } from "./EvidenceSettings";
 import { UniformPreviewCard } from "./UniformPreview";
+import { UnitInput } from "./UnitInput";
 
 export function PolicySettings() {
   const { t } = useI18n();
@@ -69,7 +80,20 @@ function PolicyForm({ policy, onSaved }: { policy: SitePolicy; onSaved: (policy:
   const topInvalid = !validWords(draft.top);
   const seconds = Number(draft.seconds);
   const secondsInvalid = draft.seconds.trim() === "" || !Number.isFinite(seconds) || seconds < 0 || seconds > 60;
-  const canSave = dirty && !topInvalid && !secondsInvalid && draft.bottoms.length > 0;
+  const mergeMinutes = wholeNumber(draft.mergeMinutes, ...EVIDENCE_LIMITS.mergeMinutes);
+  const retentionDays = wholeNumber(draft.retentionDays, ...EVIDENCE_LIMITS.retentionDays);
+  const dismissedDays = wholeNumber(draft.dismissedDays, ...EVIDENCE_LIMITS.dismissedDays);
+  const evidenceInvalid = {
+    mergeMinutes: mergeMinutes === null,
+    retentionDays: retentionDays === null,
+    dismissedDays: dismissedDays === null,
+  };
+  const canSave =
+    dirty &&
+    !topInvalid &&
+    !secondsInvalid &&
+    draft.bottoms.length > 0 &&
+    !Object.values(evidenceInvalid).some(Boolean);
 
   const addBottom = () => {
     const clean = cleanWords(newBottom);
@@ -94,6 +118,10 @@ function PolicyForm({ policy, onSaved }: { policy: SitePolicy; onSaved: (policy:
           uniform_enabled: draft.uniformEnabled,
           mixing_enabled: draft.mixingEnabled,
           mixing_min_seconds: seconds,
+          clips_enabled: draft.clipsEnabled,
+          merge_minutes: mergeMinutes,
+          retention_days: retentionDays,
+          dismissed_retention_days: dismissedDays,
           ...wordingBody(draft),
         }),
       });
@@ -126,23 +154,21 @@ function PolicyForm({ policy, onSaved }: { policy: SitePolicy; onSaved: (policy:
               checked={draft.mixingEnabled}
               onChange={(value) => set("mixingEnabled", value)}
             />
-            <Field label={t("policy.mixing.seconds")} hint={t("policy.mixing.secondsHint")}>
-              <div className="flex items-center gap-2">
-                <Input
-                  required
-                  type="number"
-                  min={0}
-                  max={60}
-                  step={0.5}
-                  dir="ltr"
-                  className="w-28 tabular"
-                  disabled={!draft.mixingEnabled}
-                  aria-invalid={secondsInvalid || undefined}
-                  value={draft.seconds}
-                  onChange={(e) => set("seconds", e.target.value)}
-                />
-                <span className="text-sm text-muted-foreground">{t("policy.mixing.unit")}</span>
-              </div>
+            <Field
+              label={t("policy.mixing.seconds")}
+              hint={t("policy.mixing.secondsHint")}
+              error={secondsInvalid ? t("policy.mixing.secondsInvalid") : null}
+            >
+              <UnitInput
+                unit={t("policy.mixing.unit")}
+                required
+                min={0}
+                max={60}
+                step={0.5}
+                disabled={!draft.mixingEnabled}
+                value={draft.seconds}
+                onChange={(e) => set("seconds", e.target.value)}
+              />
             </Field>
           </CardBody>
         </Card>
@@ -277,6 +303,8 @@ function PolicyForm({ policy, onSaved }: { policy: SitePolicy; onSaved: (policy:
             </div>
           </CardBody>
         </Card>
+
+        <EvidenceSettings draft={draft} invalid={evidenceInvalid} evidence={policy.evidence} onChange={set} />
 
         {dirty && (
           <div

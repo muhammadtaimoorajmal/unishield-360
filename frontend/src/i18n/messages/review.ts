@@ -45,6 +45,12 @@ export const review = defineMessages({
       noDetails: "No details recorded",
       people: "People involved",
       noCrop: "No close-up",
+      view: "Evidence",
+      snapshot: "Snapshot",
+      clip: "Clip",
+      timesSeen: "Times seen",
+      lastSeen: "Last seen",
+      evidenceDeleted: "Its snapshot, close-ups and clip were deleted on {date} under the evidence retention policy. The event and its review stay on record.",
     },
     event: {
       mixing: "A man ({man}) and a woman ({woman}) within {distance} m of each other for {seconds} s",
@@ -61,6 +67,9 @@ export const review = defineMessages({
     card: {
       openEvidence: "Open evidence for event {id}",
       detectorConfidence: "Detector confidence",
+      seen: "Seen {count}×",
+      seenTitle: "The same people raised this event {count} times; last seen {time}",
+      hasClip: "A clip of the event is available",
     },
   },
   ur: {
@@ -106,6 +115,12 @@ export const review = defineMessages({
       noDetails: "کوئی تفصیل درج نہیں",
       people: "شامل افراد",
       noCrop: "قریبی تصویر نہیں",
+      view: "ثبوت",
+      snapshot: "تصویر",
+      clip: "ویڈیو",
+      timesSeen: "کتنی بار دیکھا گیا",
+      lastSeen: "آخری بار دیکھا گیا",
+      evidenceDeleted: "ثبوت محفوظ رکھنے کی پالیسی کے تحت اس کی تصویر، قریبی تصاویر اور ویڈیو {date} کو حذف کر دی گئیں۔ واقعہ اور اس کا جائزہ ریکارڈ میں موجود ہیں۔",
     },
     event: {
       mixing: "ایک مرد ({man}) اور ایک خاتون ({woman}) {seconds} سیکنڈ تک ایک دوسرے سے {distance} میٹر کے اندر",
@@ -122,6 +137,9 @@ export const review = defineMessages({
     card: {
       openEvidence: "واقعہ {id} کا ثبوت کھولیں",
       detectorConfidence: "شناخت کار کی اعتماد کی سطح",
+      seen: "{count} بار دیکھا گیا",
+      seenTitle: "انہی افراد کی وجہ سے یہ واقعہ {count} بار پیش آیا؛ آخری بار {time}",
+      hasClip: "واقعے کی ویڈیو دستیاب ہے",
     },
   },
 });

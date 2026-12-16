@@ -79,7 +79,7 @@ The web app never stores tokens in JavaScript-readable storage. Tokens live in c
 
 | Cookie | Flags | Purpose |
 | --- | --- | --- |
-| `unishield_access` | HttpOnly, SameSite=Lax, path `/` | Access token; also lets `<img>` tags load evidence and the MJPEG stream |
+| `unishield_access` | HttpOnly, SameSite=Lax, path `/` | Access token; also lets `<img>` and `<video>` tags load evidence images, clips and the MJPEG stream |
 | `unishield_refresh` | HttpOnly, SameSite=Strict, path `/api/v1/auth` | Refresh token, sent only to the auth endpoints |
 | `unishield_csrf` | readable, SameSite=Lax | CSRF token the web app echoes in `X-CSRF-Token` |
 
@@ -120,7 +120,7 @@ The limiter is held in memory per API process. Deployments with several API proc
 
 ### Other protections
 
-- Evidence images are no longer a public static folder. They are served by `GET /api/v1/media/{path}` to admins and security officers only, with path-traversal protection, an image-type allowlist and `Cache-Control: private`.
+- Evidence images are no longer a public static folder. They are served by `GET /api/v1/media/{path}` to admins and security officers only, with path-traversal protection, a file-type allowlist (images and WebM clips, each sent with its own content type and `X-Content-Type-Options: nosniff`) and `Cache-Control: private`.
 - Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin` and a `Permissions-Policy` that disables camera, microphone and geolocation access for the API origin.
 - Unknown emails and wrong passwords produce the same response and take the same time, so sign-in cannot be used to discover accounts.
 

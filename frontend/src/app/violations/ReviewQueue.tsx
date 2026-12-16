@@ -1,10 +1,10 @@
 "use client";
 
-import { Ban, Camera, Check, Clock, Gauge, Maximize2, RotateCcw, ShieldCheck } from "lucide-react";
+import { Ban, Camera, Check, Clock, Film, Gauge, Image as ImageIcon, Maximize2, Repeat, RotateCcw, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { EvidenceImage } from "@/components/events/EvidenceImage";
+import { EvidenceClip, EvidenceImage } from "@/components/events/EvidenceImage";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -16,13 +16,14 @@ import { type MessageKeys, useI18n } from "@/i18n";
 import { apiJson, errorMessage } from "@/lib/api";
 import { notifyEventsChanged } from "@/lib/events";
 import { describeEvent, personLabel } from "@/lib/event-text";
-import { formatDateTime, timeAgo } from "@/lib/format";
+import { formatDateTime, formatNumber, timeAgo } from "@/lib/format";
 import { EVENT_STATUS, EVENT_TYPE, confidenceLabel } from "@/lib/labels";
 import type { Violation, ViolationStatus, ViolationType } from "@/lib/types";
 import { useApiQuery } from "@/lib/use-api";
 
 type StatusFilter = ViolationStatus | "all";
 type TypeFilter = ViolationType | "all";
+type EvidenceView = "snapshot" | "clip";
 
 const STATUS_OPTIONS: { value: StatusFilter; label: MessageKeys }[] = [
   { value: "pending", label: "labels.eventStatus.pending" },
@@ -177,11 +178,7 @@ export function ReviewQueue() {
         {open && (
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_260px]">
             <div className="flex min-w-0 flex-col gap-4">
-              <EvidenceImage
-                url={open.snapshot_url}
-                alt={t(`review.evidenceAlt.${open.type}`, { id: String(open.id) })}
-                className="aspect-video w-full rounded-lg object-contain"
-              />
+              <EventEvidence key={open.id} event={open} />
               {open.facts && open.facts.people.length > 0 && (
                 <section aria-labelledby="event-people">
                   <h3 id="event-people" className="mb-2 text-sm font-medium">
@@ -195,6 +192,7 @@ export function ReviewQueue() {
                           <EvidenceImage
                             url={person.crop_url}
                             alt={t("review.event.cropAlt", { person: label })}
+                            deleted={open.evidence_deleted_at !== null}
                             className="aspect-[3/4] w-full rounded-lg object-contain"
                           />
                           <span className="text-xs text-muted-foreground">{label}</span>
@@ -214,6 +212,12 @@ export function ReviewQueue() {
                 <bdi>{open.camera_id}</bdi>
               </DetailRow>
               <DetailRow label={t("review.detail.detected")}>{formatDateTime(open.timestamp)}</DetailRow>
+              {open.occurrences > 1 && (
+                <DetailRow label={t("review.detail.timesSeen")}>{formatNumber(open.occurrences)}</DetailRow>
+              )}
+              {open.last_seen_at && (
+                <DetailRow label={t("review.detail.lastSeen")}>{formatDateTime(open.last_seen_at)}</DetailRow>
+              )}
               {open.reviewed_at && (
                 <DetailRow label={t("review.detail.reviewed")}>{formatDateTime(open.reviewed_at)}</DetailRow>
               )}
@@ -226,6 +230,41 @@ export function ReviewQueue() {
         )}
       </Dialog>
     </>
+  );
+}
+
+/** The event's snapshot, or its clip when there is one; or why the evidence is gone. */
+function EventEvidence({ event }: { event: Violation }) {
+  const { t } = useI18n();
+  const [view, setView] = useState<EvidenceView>(event.clip_url ? "clip" : "snapshot");
+  const media = "aspect-video w-full rounded-lg object-contain";
+  const alt = t(`review.evidenceAlt.${event.type}`, { id: String(event.id) });
+
+  if (event.evidence_deleted_at) {
+    return (
+      <div className="flex flex-col gap-3">
+        <EvidenceImage url={null} alt={alt} deleted className={media} />
+        <p className="text-sm text-muted-foreground">
+          {t("review.detail.evidenceDeleted", { date: formatDateTime(event.evidence_deleted_at) })}
+        </p>
+      </div>
+    );
+  }
+  if (!event.clip_url) return <EvidenceImage url={event.snapshot_url} alt={alt} className={media} />;
+
+  const options: SegmentOption<EvidenceView>[] = [
+    { value: "clip", label: t("review.detail.clip"), icon: <Film aria-hidden="true" /> },
+    { value: "snapshot", label: t("review.detail.snapshot"), icon: <ImageIcon aria-hidden="true" /> },
+  ];
+  return (
+    <div className="flex flex-col gap-3">
+      <Segmented label={t("review.detail.view")} value={view} onChange={setView} options={options} size="sm" />
+      {view === "clip" ? (
+        <EvidenceClip url={event.clip_url} poster={event.snapshot_url} label={alt} className={media} />
+      ) : (
+        <EvidenceImage url={event.snapshot_url} alt={alt} className={media} />
+      )}
+    </div>
   );
 }
 
@@ -286,12 +325,37 @@ function EventCard({
         <EvidenceImage
           url={event.snapshot_url}
           alt=""
+          deleted={event.evidence_deleted_at !== null}
           className="size-full transition-transform duration-300 group-hover:scale-[1.02]"
         />
         <span className="absolute start-2.5 top-2.5">
           <Badge tone={type.tone} className="bg-surface/90 shadow-card backdrop-blur" dot>
             {t(type.label)}
           </Badge>
+        </span>
+        <span className="absolute end-2.5 top-2.5 flex items-center gap-1.5">
+          {event.occurrences > 1 && (
+            <Badge
+              tone="warning"
+              className="bg-surface/90 shadow-card backdrop-blur"
+              title={t("review.card.seenTitle", {
+                count: formatNumber(event.occurrences),
+                time: formatDateTime(event.last_seen_at ?? event.timestamp),
+              })}
+            >
+              <Repeat className="size-3" aria-hidden="true" />
+              {t("review.card.seen", { count: formatNumber(event.occurrences) })}
+            </Badge>
+          )}
+          {event.clip_url && (
+            <span
+              className="grid size-6 place-items-center rounded-md bg-black/55 text-white"
+              title={t("review.card.hasClip")}
+            >
+              <Film className="size-3.5" aria-hidden="true" />
+              <span className="sr-only">{t("review.card.hasClip")}</span>
+            </span>
+          )}
         </span>
         <span className="absolute end-2.5 bottom-2.5 grid size-7 place-items-center rounded-md bg-black/55 text-white opacity-0 transition-opacity group-hover:opacity-100">
           <Maximize2 className="size-3.5" aria-hidden="true" />

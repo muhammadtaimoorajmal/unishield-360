@@ -194,7 +194,12 @@ function RecentEvent({ event }: { event: Violation }) {
         href="/violations"
         className="flex items-center gap-4 rounded-lg px-3 py-3 transition-colors hover:bg-surface-muted"
       >
-        <EvidenceImage url={event.snapshot_url} alt="" className="h-12 w-16 shrink-0 rounded-md text-[10px]" />
+        <EvidenceImage
+          url={event.snapshot_url}
+          alt=""
+          deleted={event.evidence_deleted_at !== null}
+          className="h-12 w-16 shrink-0 rounded-md text-[10px]"
+        />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={type.tone} dot>

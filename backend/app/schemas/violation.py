@@ -66,12 +66,26 @@ class ViolationRead(BaseModel):
     facts: EventFacts | None = None
     reviewed_by_id: int | None = None
     reviewed_at: datetime | None = None
+    #: Location of the short video of the seconds around the event.
+    clip_path: str | None = None
+    #: How many times the same people raised it (repeats are merged into one event).
+    occurrences: int = 1
+    #: When it was last seen again (``None`` while it happened once).
+    last_seen_at: datetime | None = None
+    #: When the retention policy deleted its snapshot, close-ups and clip.
+    evidence_deleted_at: datetime | None = None
 
     @computed_field  # type: ignore[prop-decorator]
     @property
     def snapshot_url(self) -> str | None:
         """Where the evidence image can be fetched (requires a monitoring role)."""
         return media_url(self.snapshot_path)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def clip_url(self) -> str | None:
+        """Where the event's clip (WebM video) can be fetched (requires a monitoring role)."""
+        return media_url(self.clip_path)
 
 
 class ViolationSummary(BaseModel):

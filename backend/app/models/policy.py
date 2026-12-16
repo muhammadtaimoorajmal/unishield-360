@@ -17,8 +17,9 @@ SITE_POLICY_ID = 1
 class SitePolicy(Base):
     """The detection rules every camera applies (one row, edited by administrators).
 
-    Seeded from the ``UNISHIELD_UNIFORM_*`` and ``UNISHIELD_MIXING_*`` settings on first
-    start; see :mod:`app.cv.policy`. Each camera can still switch a rule off for itself.
+    Seeded from the ``UNISHIELD_UNIFORM_*``, ``UNISHIELD_MIXING_*`` and evidence settings
+    on first start; see :mod:`app.cv.policy`. Each camera can still switch a rule off
+    for itself.
     """
 
     __tablename__ = "site_policies"
@@ -31,6 +32,12 @@ class SitePolicy(Base):
             "mixing_min_seconds >= 0 AND mixing_min_seconds <= 60", name="min_seconds_range"
         ),
         CheckConstraint("length(uniform_top) >= 2", name="top_not_empty"),
+        CheckConstraint("merge_minutes >= 0 AND merge_minutes <= 60", name="merge_range"),
+        CheckConstraint("retention_days >= 1 AND retention_days <= 3650", name="retention_range"),
+        CheckConstraint(
+            "dismissed_retention_days >= 0 AND dismissed_retention_days <= 3650",
+            name="dismissed_retention_range",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, default=SITE_POLICY_ID)
@@ -43,6 +50,14 @@ class SitePolicy(Base):
     mixing_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     #: Seconds a man and a woman must stay within the distance before an event.
     mixing_min_seconds: Mapped[float] = mapped_column(Float, default=1.0)
+    #: Whether events get a short clip of the seconds around them.
+    clips_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    #: Minutes within which an event about the same people counts as a repeat (0: off).
+    merge_minutes: Mapped[int] = mapped_column(Integer, default=5)
+    #: Days the evidence of pending and confirmed events is kept.
+    retention_days: Mapped[int] = mapped_column(Integer, default=90)
+    #: Days the evidence of dismissed events is kept after the decision.
+    dismissed_retention_days: Mapped[int] = mapped_column(Integer, default=7)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
     updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     #: Who last changed it, kept if the account is deleted.

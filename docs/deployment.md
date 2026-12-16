@@ -15,7 +15,7 @@ flowchart LR
     P -->|"/api · /ws · /health · /docs"| B["backend<br/>FastAPI + video pipeline"]
     P -->|everything else| F["frontend<br/>Next.js"]
     B --> D[("db<br/>PostgreSQL 17")]
-    B --> M[["media volume<br/>evidence images"]]
+    B --> M[["media volume<br/>evidence images and clips"]]
     C["IP cameras<br/>RTSP / HTTP"] --> B
 ```
 
@@ -68,7 +68,7 @@ To build the images from source instead of pulling them, run `docker compose up 
 
 3. **Pin a version.** Set `UNISHIELD_VERSION=0.5.0` (or later) instead of `latest`, and upgrade deliberately: `docker compose pull && docker compose up -d`. Migrations run automatically when the backend starts.
 
-4. **Backups.** Back up the database and the evidence images regularly:
+4. **Backups.** Back up the database and the evidence (images and clips) regularly:
 
    ```bash
    docker compose exec -T db pg_dump -U unishield -Fc unishield > unishield-$(date +%F).dump
@@ -78,7 +78,7 @@ To build the images from source instead of pulling them, run `docker compose up 
 
    Restore a dump with `docker compose exec -T db pg_restore -U unishield -d unishield --clean < file.dump`.
 
-   The stack keeps its data in four named volumes: `unishield_pgdata` (database), `unishield_media` (evidence images), `unishield_backend-data` (the backend's working directory; only holds a database if you point `UNISHIELD_DATABASE_URL` at SQLite) and `unishield_caddy-data` (HTTPS certificates). `docker compose down` keeps them; `docker compose down -v` deletes them.
+   The stack keeps its data in four named volumes: `unishield_pgdata` (database), `unishield_media` (evidence images and clips), `unishield_backend-data` (the backend's working directory; only holds a database if you point `UNISHIELD_DATABASE_URL` at SQLite) and `unishield_caddy-data` (HTTPS certificates). `docker compose down` keeps them; `docker compose down -v` deletes them.
 
 5. **PostgreSQL major upgrades.** The stack pins PostgreSQL 17. A newer major version cannot open an existing data volume, so upgrade deliberately: take a `pg_dump` (step 4), stop the stack, change the `db` image, remove the `unishield_pgdata` volume, start the stack and restore the dump.
 
@@ -118,6 +118,12 @@ Every camera has its own rules and calibration, set by an administrator on the *
 
 The rules every camera applies are set by an administrator on the **Detection rules** page (`/policy`): gender mixing and uniform switched on or off for the whole site, how long a man and a woman must stay close before an event, the men's uniform in plain words, and how strictly it is judged. **Try it on a camera** shows, before saving, how the wording judges the people a running camera sees. Saved changes reach every running camera within a second and are recorded in the access log. The `UNISHIELD_MIXING_*` and `UNISHIELD_UNIFORM_*` settings in [`backend/.env.example`](../backend/.env.example) only fill in the rules on first start; see [models.md](models.md#changing-the-uniform).
 
+### Evidence and retention
+
+Each event keeps a snapshot, a close-up of every person and a clip of about seven seconds (three before the event, four after), played in the review queue. An event about the same people within a few minutes is counted on the earlier event (shown as **Seen 3×**) instead of filling the queue. On the **Evidence** card of the Detection rules page, an administrator switches clips on or off, sets the merge window and decides how many days evidence is kept: 90 by default, and 7 after an event is dismissed. A clean-up deletes expired evidence every hour and at once when the retention is shortened; the events themselves stay, so statistics and the review history remain complete. Set retention to what your institution's privacy policy allows.
+
+**Disk space.** A clip is about 0.5 MB and a snapshot with its close-ups about 60 KB, so 100 events a day with clips take roughly 55 MB a day, or 5 GB for 90 days. The card shows the space evidence takes and the space left. When less than `UNISHIELD_EVIDENCE_MIN_FREE_MB` (1 GB) is free, clips pause and the card says so; snapshots go on.
+
 Before relying on the system, record a few minutes from each camera position and check it with the [scenario runner](scenario-testing.md).
 
 ### Detection speed
@@ -150,6 +156,9 @@ The Compose settings are documented in [`.env.example`](../.env.example). Every 
 | `UNISHIELD_CAMERA_HFOV_DEG` | `70` | Lens field of view of that first camera |
 | `UNISHIELD_MIXING_ENABLED` / `_DISTANCE_M` / `_MIN_SECONDS` | `true` / `5` / `1` | Gender-mixing policy on first start (then edited on the Detection rules page); the distance is the default for new cameras |
 | `UNISHIELD_UNIFORM_ENABLED` / `_TOP` / `_BOTTOMS` | `true` / `white shirt` / `black trousers,grey trousers,dark grey trousers` | Uniform policy (men only) on first start, then edited on the Detection rules page. The image includes the text encoder, so any wording works |
+| `UNISHIELD_EVIDENCE_CLIPS` / `UNISHIELD_EVENT_MERGE_MINUTES` | `true` / `5` | Event clips and the merge window for repeats, on first start (then edited on the Detection rules page) |
+| `UNISHIELD_EVIDENCE_RETENTION_DAYS` / `UNISHIELD_DISMISSED_RETENTION_DAYS` | `90` / `7` | Days evidence is kept, and after a dismissal, on first start (then edited on the Detection rules page) |
+| `UNISHIELD_EVIDENCE_MIN_FREE_MB` | `1024` | Clips pause while less disk space than this is free |
 | `UNISHIELD_IMAGE_REGISTRY` / `UNISHIELD_VERSION` | `ghcr.io/muhammadtaimoorajmal` / `latest` | Which images to run |
 
 ## Building images yourself

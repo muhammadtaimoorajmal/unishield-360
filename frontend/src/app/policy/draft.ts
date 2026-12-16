@@ -15,7 +15,18 @@ export type Draft = {
   threshold: number;
   mixingEnabled: boolean;
   seconds: string;
+  clipsEnabled: boolean;
+  mergeMinutes: string;
+  retentionDays: string;
+  dismissedDays: string;
 };
+
+/** A whole number from a form field within [min, max], or null if it is not one. */
+export function wholeNumber(text: string, min: number, max: number): number | null {
+  if (!/^\s*\d+\s*$/.test(text)) return null;
+  const value = Number(text);
+  return value >= min && value <= max ? value : null;
+}
 
 /** "  White   Shirt " → "white shirt", as the server stores it. */
 export function cleanWords(text: string): string {
@@ -36,6 +47,10 @@ export function draftOf(policy: SitePolicy): Draft {
     threshold: policy.uniform_threshold,
     mixingEnabled: policy.mixing_enabled,
     seconds: String(policy.mixing_min_seconds),
+    clipsEnabled: policy.clips_enabled,
+    mergeMinutes: String(policy.merge_minutes),
+    retentionDays: String(policy.retention_days),
+    dismissedDays: String(policy.dismissed_retention_days),
   };
 }
 
@@ -55,5 +70,13 @@ export function sameDraft(a: Draft, b: Draft): boolean {
 }
 
 function normalised(draft: Draft) {
-  return { ...draft, top: cleanWords(draft.top), bottoms: draft.bottoms.map(cleanWords), seconds: Number(draft.seconds) };
+  return {
+    ...draft,
+    top: cleanWords(draft.top),
+    bottoms: draft.bottoms.map(cleanWords),
+    seconds: Number(draft.seconds),
+    mergeMinutes: Number(draft.mergeMinutes),
+    retentionDays: Number(draft.retentionDays),
+    dismissedDays: Number(draft.dismissedDays),
+  };
 }

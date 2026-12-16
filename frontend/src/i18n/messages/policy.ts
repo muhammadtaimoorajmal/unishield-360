@@ -19,6 +19,7 @@ export const policy = defineMessages({
       secondsHint:
         "Seconds a man and a woman must stay within the camera's distance. The distance itself (5 m by default) is set for each camera.",
       unit: "seconds",
+      secondsInvalid: "Enter a number of seconds from 0 to 60.",
     },
     uniform: {
       title: "Uniform (men only)",
@@ -52,6 +53,33 @@ export const policy = defineMessages({
         strict: "Strict",
         custom: "Custom",
       },
+    },
+    evidence: {
+      title: "Evidence",
+      description:
+        "What is kept for each event, and for how long. Evidence shows people, so keep it only as long as your institution needs it.",
+      clips: "Save a short clip of each event",
+      clipsHint: "A few seconds before and after the event, played in the review queue next to the snapshot.",
+      noEncoder: "This server cannot write video clips (its video library has no WebM encoder). Events keep their snapshots.",
+      paused: "The disk that holds evidence is nearly full, so clips are paused. Snapshots are still saved. Free some space or shorten the retention below.",
+      merge: "Merge repeats within",
+      mergeHint:
+        "An event about the same people within this time is counted on the earlier event (shown as Seen 3×) instead of filling the queue. 0 records every event separately.",
+      minutes: "minutes",
+      retention: "Keep evidence for",
+      retentionHint: "Snapshots, close-ups and clips of pending and confirmed events. The event itself stays on record.",
+      dismissed: "Keep dismissed evidence for",
+      dismissedHint: "Counted from the decision. 0 deletes it at the next clean-up.",
+      days: "days",
+      range: "Enter a whole number from {min} to {max}.",
+      usage: "Evidence uses {size} in {files} files. {free} free on its disk.",
+      usageNoDisk: "Evidence uses {size} in {files} files.",
+      lastCleanup: {
+        one: "Last clean-up {when}: the evidence of {count} event was deleted.",
+        other: "Last clean-up {when}: the evidence of {count} events was deleted.",
+      },
+      lastCleanupNone: "Last clean-up {when}: no evidence was due for deletion.",
+      noCleanup: "No clean-up has run since the server started. The first runs a minute after start-up, then every hour by default.",
     },
     save: {
       unsaved: "You have unsaved changes",
@@ -107,6 +135,7 @@ export const policy = defineMessages({
       secondsHint:
         "ایک مرد اور ایک خاتون کو کیمرے کے مقررہ فاصلے کے اندر کتنے سیکنڈ رہنا ہو۔ فاصلہ (عام طور پر 5 میٹر) ہر کیمرے کے لیے الگ مقرر ہوتا ہے۔",
       unit: "سیکنڈ",
+      secondsInvalid: "0 سے 60 تک سیکنڈ درج کریں۔",
     },
     uniform: {
       title: "یونیفارم (صرف مرد)",
@@ -140,6 +169,33 @@ export const policy = defineMessages({
         strict: "سخت",
         custom: "اپنی مرضی",
       },
+    },
+    evidence: {
+      title: "ثبوت",
+      description:
+        "ہر واقعے کا کیا محفوظ رہتا ہے اور کب تک۔ ثبوت میں لوگ نظر آتے ہیں، اس لیے اسے صرف اتنی دیر رکھیں جتنی آپ کے ادارے کو ضرورت ہو۔",
+      clips: "ہر واقعے کی مختصر ویڈیو محفوظ کریں",
+      clipsHint: "واقعے سے چند سیکنڈ پہلے اور بعد کی ویڈیو، جو جائزے کی قطار میں تصویر کے ساتھ چلتی ہے۔",
+      noEncoder: "یہ سرور ویڈیو نہیں بنا سکتا (اس کی ویڈیو لائبریری میں WebM انکوڈر نہیں)۔ واقعات کی تصاویر محفوظ رہتی ہیں۔",
+      paused: "ثبوت والی ڈسک تقریباً بھر چکی ہے، اس لیے ویڈیو رکی ہوئی ہے۔ تصاویر اب بھی محفوظ ہو رہی ہیں۔ جگہ خالی کریں یا نیچے مدت کم کریں۔",
+      merge: "دہرائے گئے واقعات یکجا کریں",
+      mergeHint:
+        "اس وقت کے اندر انہی افراد کا واقعہ پہلے واقعے میں شمار ہوتا ہے (جیسے 3 بار دیکھا گیا)، قطار نہیں بھرتی۔ 0 پر ہر واقعہ الگ درج ہوتا ہے۔",
+      minutes: "منٹ",
+      retention: "ثبوت محفوظ رکھیں",
+      retentionHint: "زیرِ جائزہ اور تصدیق شدہ واقعات کی تصاویر، قریبی تصاویر اور ویڈیو۔ واقعہ خود ریکارڈ میں رہتا ہے۔",
+      dismissed: "مسترد شدہ ثبوت محفوظ رکھیں",
+      dismissedHint: "فیصلے کے وقت سے شمار۔ 0 پر اگلی صفائی میں حذف ہو جاتا ہے۔",
+      days: "دن",
+      range: "{min} سے {max} تک پورا عدد درج کریں۔",
+      usage: "ثبوت {files} فائلوں میں {size} جگہ لیتا ہے۔ اس کی ڈسک پر {free} خالی ہے۔",
+      usageNoDisk: "ثبوت {files} فائلوں میں {size} جگہ لیتا ہے۔",
+      lastCleanup: {
+        one: "آخری صفائی {when}: {count} واقعے کا ثبوت حذف ہوا۔",
+        other: "آخری صفائی {when}: {count} واقعات کا ثبوت حذف ہوا۔",
+      },
+      lastCleanupNone: "آخری صفائی {when}: کوئی ثبوت حذف ہونے کا وقت نہیں آیا تھا۔",
+      noCleanup: "سرور شروع ہونے کے بعد ابھی کوئی صفائی نہیں ہوئی۔ پہلی صفائی ایک منٹ بعد ہوتی ہے، پھر عام طور پر ہر گھنٹے۔",
     },
     save: {
       unsaved: "آپ کی تبدیلیاں محفوظ نہیں ہوئیں",

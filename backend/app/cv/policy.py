@@ -5,9 +5,13 @@ and switch each rule on or off for the whole site. Each camera can still switch 
 off for itself (see :class:`app.cv.manager.CameraConfig`); a rule switched off here is
 off everywhere.
 
-The ``UNISHIELD_UNIFORM_*`` and ``UNISHIELD_MIXING_*`` settings only seed the policy on
-first start. From then on it lives in the database and changes take effect on every
-running camera within a frame, without a restart.
+The policy also says how evidence is kept: whether events get a short clip, within how
+many minutes an event about the same people counts as a repeat, and how many days the
+evidence of each event is kept (see :mod:`app.services.evidence`).
+
+The ``UNISHIELD_UNIFORM_*``, ``UNISHIELD_MIXING_*`` and evidence settings only seed the
+policy on first start. From then on it lives in the database and changes take effect on
+every running camera within a frame, without a restart.
 """
 
 from __future__ import annotations
@@ -73,6 +77,10 @@ class PolicyConfig:
     uniform_threshold: float = STRICTNESS_THRESHOLDS[Strictness.BALANCED]
     mixing_enabled: bool = True
     mixing_min_seconds: float = 1.0
+    clips_enabled: bool = True
+    merge_minutes: int = 5
+    retention_days: int = 90
+    dismissed_retention_days: int = 7
 
     @classmethod
     def from_settings(cls, settings: Settings) -> PolicyConfig:
@@ -84,6 +92,10 @@ class PolicyConfig:
             uniform_threshold=settings.uniform_threshold,
             mixing_enabled=settings.mixing_enabled,
             mixing_min_seconds=settings.mixing_min_seconds,
+            clips_enabled=settings.evidence_clips,
+            merge_minutes=settings.event_merge_minutes,
+            retention_days=settings.evidence_retention_days,
+            dismissed_retention_days=settings.dismissed_retention_days,
         )
 
     @classmethod
@@ -96,6 +108,10 @@ class PolicyConfig:
             uniform_threshold=row.uniform_threshold,
             mixing_enabled=row.mixing_enabled,
             mixing_min_seconds=row.mixing_min_seconds,
+            clips_enabled=row.clips_enabled,
+            merge_minutes=row.merge_minutes,
+            retention_days=row.retention_days,
+            dismissed_retention_days=row.dismissed_retention_days,
         )
 
     @property
