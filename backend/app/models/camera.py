@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import Boolean, CheckConstraint, Float, Integer, String
+from sqlalchemy import JSON, Boolean, CheckConstraint, Float, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, utcnow
@@ -21,6 +22,10 @@ class Camera(Base):
     __table_args__ = (
         CheckConstraint("hfov_deg >= 10 AND hfov_deg <= 170", name="hfov_range"),
         CheckConstraint("length(key) >= 1", name="key_not_empty"),
+        CheckConstraint(
+            "mixing_distance_m >= 0.5 AND mixing_distance_m <= 50", name="mixing_distance_range"
+        ),
+        CheckConstraint("distance_scale >= 0.25 AND distance_scale <= 4", name="scale_range"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -35,5 +40,14 @@ class Camera(Base):
     mirror: Mapped[bool] = mapped_column(Boolean, default=False)
     #: Horizontal field of view of the lens, in degrees: the scale of distances.
     hfov_deg: Mapped[float] = mapped_column(Float, default=70.0)
+    #: The camera's own rules (the server-wide switches still turn a rule off everywhere).
+    mixing_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    uniform_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    #: A man and a woman closer than this, in metres, are a gender-mixing event.
+    mixing_distance_m: Mapped[float] = mapped_column(Float, default=5.0)
+    #: Site calibration: every distance this camera estimates is multiplied by it.
+    distance_scale: Mapped[float] = mapped_column(Float, default=1.0)
+    #: Watch and ignore zones (:mod:`app.cv.zones`): ``[{"name", "kind", "points"}]``.
+    zones: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)

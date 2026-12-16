@@ -11,12 +11,26 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from typing import Any
 
 from app.core.config import Settings
+from app.cv.zones import Zone
 
 logger = logging.getLogger(__name__)
+
+
+#: Settings a running pipeline takes on the fly; any other change restarts the camera.
+LIVE_FIELDS = frozenset(
+    {
+        "hfov_deg",
+        "mixing_enabled",
+        "uniform_enabled",
+        "mixing_distance_m",
+        "distance_scale",
+        "zones",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -29,6 +43,11 @@ class CameraConfig:
     enabled: bool = True
     mirror: bool = False
     hfov_deg: float = 70.0
+    mixing_enabled: bool = True
+    uniform_enabled: bool = True
+    mixing_distance_m: float = 5.0
+    distance_scale: float = 1.0
+    zones: tuple[Zone, ...] = ()
 
     @classmethod
     def of(cls, camera: Any) -> CameraConfig:
@@ -39,7 +58,31 @@ class CameraConfig:
             enabled=camera.enabled,
             mirror=camera.mirror,
             hfov_deg=camera.hfov_deg,
+            mixing_enabled=getattr(camera, "mixing_enabled", True),
+            uniform_enabled=getattr(camera, "uniform_enabled", True),
+            mixing_distance_m=getattr(camera, "mixing_distance_m", 5.0),
+            distance_scale=getattr(camera, "distance_scale", 1.0),
+            zones=tuple(Zone.of(zone) for zone in getattr(camera, "zones", None) or ()),
         )
+
+    def restart_needed(self, other: CameraConfig) -> bool:
+        """Whether going from ``other`` to this config needs a new pipeline."""
+        return any(
+            getattr(self, f.name) != getattr(other, f.name)
+            for f in fields(self)
+            if f.name not in LIVE_FIELDS
+        )
+
+    def live_settings(self, settings: Settings) -> dict[str, Any]:
+        """The pipeline's live settings; a rule switched off server-wide stays off."""
+        return {
+            "camera_hfov_deg": self.hfov_deg,
+            "mixing_enabled": self.mixing_enabled and settings.mixing_enabled,
+            "uniform_enabled": self.uniform_enabled and settings.uniform_enabled,
+            "mixing_distance_m": self.mixing_distance_m,
+            "distance_scale": self.distance_scale,
+            "zones": self.zones,
+        }
 
     @property
     def source_value(self) -> int | str:
@@ -135,9 +178,7 @@ class CameraManager:
     def _build_pipeline(self, config: CameraConfig, detector: Any, recognizer: Any) -> Any:
         from app.cv.factory import build_pipeline
 
-        settings = self.settings.model_copy(
-            update={"camera_id": config.key, "camera_hfov_deg": config.hfov_deg}
-        )
+        settings = self.settings.model_copy(update={"camera_id": config.key})
         return build_pipeline(
             settings,
             self.session_factory,
@@ -153,13 +194,21 @@ class CameraManager:
         with self._lock:
             running = self._configs.get(config.id)
             if config.enabled and self.enabled:
-                if running == config and config.id in self._pipelines:
-                    return
+                pipeline = self._pipelines.get(config.id)
+                if running is not None and pipeline is not None:
+                    if running == config:
+                        return
+                    if not config.restart_needed(running):
+                        pipeline.configure(**config.live_settings(self.settings))
+                        self._configs[config.id] = config
+                        logger.info("Camera %s rules updated", config.key)
+                        return
                 self._stop(config.id)
                 self._configs[config.id] = config
                 try:
                     detector, recognizer = self._shared_models()
                     pipeline = self._pipeline_factory(config, detector, recognizer)
+                    pipeline.configure(**config.live_settings(self.settings))
                     pipeline.start()
                 except Exception as exc:
                     self._errors[config.id] = f"Could not start: {exc}".strip()

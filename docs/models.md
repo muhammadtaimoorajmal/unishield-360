@@ -44,12 +44,12 @@ None of the default models were trained on student footage, and none of them sen
    New people are looked at first, then people who are still undecided. Decided people are checked again every 2 seconds. The video never waits for this thread.
 4. **Decide.** Each person keeps their last 8 looks. Gender is decided after at least 3 looks, when their average leans clearly one way (a margin of 0.015) and at least three in four of them agree; a person who looks ambiguous stays undecided rather than being guessed. The uniform is decided after 2 looks that show the whole outfit clearly. One bad frame cannot flip a decision.
 5. **Apply the policies.**
-   - **Mixing.** Distance in metres is estimated from the lens's field of view and each person's height in the image, assuming an average height of 1.7 m. A man and a woman closer than the distance setting for the minimum time raise one event per pair.
+   - **Mixing.** Distance in metres is estimated from the lens's field of view and each person's height in the image, assuming an average height of 1.7 m, and multiplied by the camera's distance correction (see [calibrating each camera](deployment.md#calibrating-each-camera)). A man and a woman closer than the camera's mixing distance for the minimum time raise one event per pair. When both have moved at least 0.15 m on the ground since they came close (people standing still drift by less than 0.1 m), in about the same direction and at similar speeds, the event says they were walking together. This needs a fixed camera, as on a campus: a camera that pans to follow two people, as in much stock footage, sees them as standing.
    - **Uniform.** A man whose uniform score stays below the threshold raises one event.
 
    Repeated events for the same person are suppressed for the cooldown period.
 
-People who cannot be judged fairly are not judged. Gender needs at least 96 pixels of body height. The uniform needs at least 240 pixels, and the whole person inside the frame: someone cut off by an edge of the picture shows only part of their clothes, so no uniform verdict is given for them.
+Only people standing inside a camera's watch zones, and outside its ignore zones, are checked; the others are tracked and drawn as "Not watched" but never looked at. People who cannot be judged fairly are not judged. Gender needs at least 96 pixels of body height. The uniform needs at least 240 pixels, and the whole person inside the frame: someone cut off by an edge of the picture shows only part of their clothes, so no uniform verdict is given for them.
 
 ## Download
 
@@ -136,7 +136,7 @@ The custom YOLOv8n detector shipped with earlier versions scored **0 of 31** on 
 - **The test set is small.** 46 scored clips are enough to show that the pipeline works and where it fails, not to give a precise error rate. Institutions should record a few minutes of their own cameras and run the scenario runner before relying on the system.
 - **Partly visible people are not judged on uniform.** People cut off by the frame edge or under 240 pixels tall get no uniform verdict, so a camera should see people whole: mount it to look along a corridor or entrance rather than down at seated rows. Seated people behind desks can still be misjudged.
 - **Ambiguous people stay undecided.** When a person's appearance does not lean clearly to one gender (for example from behind, in a long coat), no gender is decided and no event involves them. This avoids false events at the cost of some missed ones.
-- **Distances are estimates.** They assume people of average height standing on level ground, and a correct field-of-view setting for the lens. Errors of 20–30% are normal. Per-camera calibration is planned (roadmap Module 13).
+- **Distances are estimates.** They assume people of average height standing on level ground, and a correct field-of-view setting for the lens. Errors of 20–30% are normal before calibration; a camera's distance correction, set from one measured distance, removes most of the systematic part (see [calibrating each camera](deployment.md#calibrating-each-camera)).
 - **Zero-shot models can carry biases** from their web-scale training data. SigLIP was chosen over models that showed clear bias in testing: a face age-gender model called a dark-skinned woman 95% male. Still, accuracy should be checked on footage that represents the institution's own students.
 - **Very small people are ignored.** People under 96 pixels tall are tracked but not judged at all. For wide outdoor views, use a higher processing resolution or `yolox-s`.
 

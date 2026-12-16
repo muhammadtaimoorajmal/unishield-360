@@ -44,7 +44,7 @@ The owner has every permission an administrator has; the `admin` column applies 
 | Rosters, enrollment, sessions, marking, `attendance_module/users` | ✅ | ✅ | — | — |
 | `GET …/students/{id}/summary`, `GET /api/v1/attendance/{id}` | ✅ | ✅ | — | own record only |
 | `/api/v1/violations`, review | ✅ | — | ✅ | — |
-| `GET /api/v1/cameras`, camera streams and status, `/api/v1/video_feed`, `/api/v1/media/*`, `WS /ws/live-alerts` | ✅ | — | ✅ | — |
+| `GET /api/v1/cameras`, camera streams, status and snapshots, `/api/v1/video_feed`, `/api/v1/media/*`, `WS /ws/live-alerts` | ✅ | — | ✅ | — |
 | Camera add, edit, remove | ✅ | — | — | — |
 
 Unauthenticated requests receive `401`; signed-in users without permission receive `403`. The rules are enforced by the API (`app/api/deps.py`). The web app hides pages a role cannot use, but it is not the security boundary.

@@ -17,6 +17,7 @@ erDiagram
     users ||--o{ refresh_tokens : "signs in with"
     users |o--o{ audit_events : "acts / is affected"
     users |o--o{ violations : reviews
+    cameras ||..o{ violations : "raises (by key)"
 
     users {
         int id PK
@@ -78,11 +79,12 @@ erDiagram
         int id PK
         datetime timestamp "UTC"
         enum type "uniform | proximity"
-        string camera_id
+        string camera_id "camera key"
         string snapshot_path
         float confidence_score "0..1 or NULL"
         enum status "pending | confirmed | dismissed"
-        string details
+        string details "English sentence"
+        json facts "rule, distance, people, close-ups"
         int reviewed_by_id FK "SET NULL"
         datetime reviewed_at "UTC"
     }
@@ -95,6 +97,23 @@ erDiagram
         datetime revoked_at "UTC or NULL"
         string user_agent
         string ip_address
+    }
+    cameras {
+        int id PK
+        string key UK "stored on events"
+        string name
+        string location
+        string source "may hold a stream password"
+        bool enabled
+        bool mirror
+        float hfov_deg "10..170"
+        bool mixing_enabled
+        bool uniform_enabled
+        float mixing_distance_m "0.5..50"
+        float distance_scale "0.25..4"
+        json zones "watch and ignore polygons"
+        datetime created_at "UTC"
+        datetime updated_at "UTC"
     }
     audit_events {
         int id PK
@@ -109,7 +128,7 @@ erDiagram
     }
 ```
 
-`violations` is not linked to people yet. Events are flags for human review and do not identify anyone (see the [roadmap](roadmap.md), Modules 18–22).
+`violations.camera_id` holds the camera's key rather than a foreign key, so an event keeps naming its camera after the camera is renamed or removed. `violations` is not linked to people yet. Events are flags for human review and do not identify anyone (see the [roadmap](roadmap.md), Modules 18–22).
 
 ## Integrity rules enforced by the database
 
@@ -143,6 +162,8 @@ All timestamps are stored as UTC (naive `TIMESTAMP` columns, one convention on e
 | `0003` authentication | Sign-in fields on `users`, the `security` role, the `refresh_tokens` table, reviewer and review time on `violations`; evidence paths become relative to the media folder |
 | `0004` owner and audit | The `owner` role and the `audit_events` table. Downgrading turns owners into administrators |
 | `0005` user language | `users.locale` (`en` or `ur`, default `en`): the interface language each account uses on every device |
+| `0006` cameras | The `cameras` table (the camera registry) and the camera audit actions |
+| `0007` site calibration | Per-camera rules, mixing distance, distance correction and zones on `cameras` (existing cameras get the defaults), and `violations.facts` |
 
 ### Applying migrations
 

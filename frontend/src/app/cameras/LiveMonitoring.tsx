@@ -9,6 +9,7 @@ import {
   Power,
   Radio,
   RotateCw,
+  ScanEye,
   Shirt,
   Timer,
   Trash2,
@@ -36,6 +37,7 @@ import type { Camera, CameraKind, CameraState, LiveVideoStatus, Readiness } from
 import { useApiQuery } from "@/lib/use-api";
 
 import { CameraForm } from "./CameraForm";
+import { ZoneEditor } from "./ZoneEditor";
 
 const subscribeNever = () => () => {};
 const inBrowser = () => true;
@@ -52,7 +54,10 @@ const LEGEND: { swatch: string; label: MessageKeys }[] = [
   { swatch: "bg-[#963caa]", label: "monitoring.legend.woman" },
   { swatch: "bg-[#1e78c8]", label: "monitoring.legend.man" },
   { swatch: "bg-[#828282]", label: "monitoring.legend.checking" },
+  { swatch: "bg-[#828282] opacity-50", label: "monitoring.legend.notWatched" },
   { swatch: "h-0.5 rounded-none bg-[#dc2828]", label: "monitoring.legend.proximity" },
+  { swatch: "bg-transparent ring-2 ring-[#1496aa]", label: "monitoring.legend.watchZone" },
+  { swatch: "bg-transparent ring-2 ring-[#5a646e]", label: "monitoring.legend.ignoreZone" },
 ];
 
 const STATE: Record<CameraState, { tone: BadgeTone; dot: string }> = {
@@ -77,6 +82,7 @@ export function LiveMonitoring() {
   const health = useApiQuery<Readiness>("/health/ready", { refreshMs: 10_000 });
   const [chosen, setChosen] = useState<number | null>(null);
   const [editor, setEditor] = useState<Editor>({ open: false, camera: null });
+  const [zoning, setZoning] = useState<Camera | null>(null);
   const [confirm, confirmDialog] = useConfirm();
 
   const list = cameras.data ?? NO_CAMERAS;
@@ -97,6 +103,7 @@ export function LiveMonitoring() {
     });
     setChosen(saved.id);
     setEditor({ open: false, camera: null });
+    setZoning(null);
     cameras.reload();
   };
 
@@ -170,6 +177,17 @@ export function LiveMonitoring() {
           />
         )}
       </Dialog>
+      <Dialog
+        open={zoning !== null}
+        onClose={() => setZoning(null)}
+        size="xl"
+        title={zoning ? rich("monitoring.zones.title", { name: <bdi>{zoning.name}</bdi> }) : ""}
+        description={t("monitoring.zones.description")}
+      >
+        {zoning && (
+          <ZoneEditor key={zoning.id} camera={zoning} onCancel={() => setZoning(null)} onSaved={onSaved} />
+        )}
+      </Dialog>
       {confirmDialog}
     </>
   );
@@ -221,6 +239,7 @@ export function LiveMonitoring() {
               stats={stats}
               serverOff={status?.enabled === false && selected.enabled}
               onTurnOn={admin ? () => void turnOn(selected) : undefined}
+              onZones={admin ? () => setZoning(selected) : undefined}
             />
           ) : (
             <Skeleton className="aspect-video w-full rounded-xl" />
@@ -255,6 +274,7 @@ export function LiveMonitoring() {
                       selected={camera.id === selected?.id}
                       onSelect={() => setChosen(camera.id)}
                       onEdit={admin ? () => setEditor({ open: true, camera }) : undefined}
+                      onZones={admin ? () => setZoning(camera) : undefined}
                       onRemove={admin ? () => void remove(camera) : undefined}
                     />
                   ))}
@@ -341,14 +361,38 @@ export function LiveMonitoring() {
                 icon={<UsersRound className="size-4" />}
                 tone="bg-mixing/12 text-mixing"
                 title={t("monitoring.policies.mixingTitle")}
-                text={t("monitoring.policies.mixingText")}
+                text={
+                  !selected
+                    ? t("monitoring.policies.mixingText")
+                    : selected.mixing_enabled
+                      ? t("monitoring.policies.mixingAt", {
+                          distance: formatNumber(selected.mixing_distance_m, { maximumFractionDigits: 1 }),
+                        })
+                      : t("monitoring.policies.off")
+                }
               />
               <Policy
                 icon={<Shirt className="size-4" />}
                 tone="bg-uniform/15 text-uniform"
                 title={t("monitoring.policies.uniformTitle")}
-                text={t("monitoring.policies.uniformText")}
+                text={
+                  selected && !selected.uniform_enabled
+                    ? t("monitoring.policies.off")
+                    : t("monitoring.policies.uniformText")
+                }
               />
+              {selected && (
+                <Policy
+                  icon={<ScanEye className="size-4" />}
+                  tone="bg-info/12 text-info"
+                  title={t("monitoring.policies.zonesTitle")}
+                  text={
+                    selected.zones.length === 0
+                      ? t("monitoring.policies.zonesAll")
+                      : t("monitoring.policies.zonesSome", { count: selected.zones.length })
+                  }
+                />
+              )}
             </CardBody>
           </Card>
 
@@ -379,12 +423,14 @@ function CameraFeed({
   stats,
   serverOff,
   onTurnOn,
+  onZones,
 }: {
   camera: Camera;
   stats: LiveVideoStatus | undefined;
   /** Video processing is switched off on the whole server. */
   serverOff: boolean;
   onTurnOn?: () => void;
+  onZones?: () => void;
 }) {
   const { t, rich } = useI18n();
   // The stream URL depends on the host the page was opened on, so the <img> is rendered
@@ -480,6 +526,12 @@ function CameraFeed({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-1">
+          {onZones && (
+            <Button variant="ghost" size="sm" onClick={onZones} title={t("monitoring.cameras.zones", { name: camera.name })}>
+              <ScanEye />
+              {t("monitoring.zones.open")}
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="icon-sm"
@@ -538,12 +590,14 @@ function CameraTile({
   selected,
   onSelect,
   onEdit,
+  onZones,
   onRemove,
 }: {
   camera: Camera;
   selected: boolean;
   onSelect: () => void;
   onEdit?: () => void;
+  onZones?: () => void;
   onRemove?: () => void;
 }) {
   const { t } = useI18n();
@@ -596,6 +650,17 @@ function CameraTile({
               title={t("common.actions.edit")}
             >
               <Pencil />
+            </Button>
+          )}
+          {onZones && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={onZones}
+              aria-label={t("monitoring.cameras.zones", { name: nameText })}
+              title={t("monitoring.zones.open")}
+            >
+              <ScanEye />
             </Button>
           )}
           {onRemove && (

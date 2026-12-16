@@ -43,6 +43,16 @@ export const review = defineMessages({
       reviewed: "Reviewed",
       details: "Details",
       noDetails: "No details recorded",
+      people: "People involved",
+      noCrop: "No close-up",
+    },
+    event: {
+      mixing: "A man ({man}) and a woman ({woman}) within {distance} m of each other for {seconds} s",
+      mixingTogether: "A man ({man}) and a woman ({woman}) walking together, {distance} m apart, for {seconds} s",
+      uniform: "A man ({track}) not in uniform",
+      man: "Man {track}",
+      woman: "Woman {track}",
+      cropAlt: "Close-up of {person}",
     },
     evidenceAlt: {
       proximity: "Evidence for gender mixing event {id}",
@@ -94,6 +104,16 @@ export const review = defineMessages({
       reviewed: "جائزے کا وقت",
       details: "تفصیلات",
       noDetails: "کوئی تفصیل درج نہیں",
+      people: "شامل افراد",
+      noCrop: "قریبی تصویر نہیں",
+    },
+    event: {
+      mixing: "ایک مرد ({man}) اور ایک خاتون ({woman}) {seconds} سیکنڈ تک ایک دوسرے سے {distance} میٹر کے اندر",
+      mixingTogether: "ایک مرد ({man}) اور ایک خاتون ({woman}) {seconds} سیکنڈ تک {distance} میٹر کے فاصلے پر ساتھ چلتے ہوئے",
+      uniform: "ایک مرد ({track}) یونیفارم میں نہیں",
+      man: "مرد {track}",
+      woman: "خاتون {track}",
+      cropAlt: "{person} کی قریبی تصویر",
     },
     evidenceAlt: {
       proximity: "صنفی اختلاط کے واقعہ {id} کا ثبوت",

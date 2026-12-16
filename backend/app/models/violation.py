@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import CheckConstraint, Float, ForeignKey, Index, Integer, String
+from sqlalchemy import JSON, CheckConstraint, Float, ForeignKey, Index, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, utcnow
@@ -32,6 +33,10 @@ class Violation(Base):
         enum_column(ViolationStatus, "status"), default=ViolationStatus.PENDING
     )
     details: Mapped[str | None] = mapped_column(String)
+    #: What happened, as data (rule, distance, seconds, the people involved and their
+    #: close-ups), so the web app can describe the event in the reader's language.
+    #: ``details`` keeps an English sentence for logs and older clients.
+    facts: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     # Who last reviewed the event, and when (audit trail).
     reviewed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     reviewed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)

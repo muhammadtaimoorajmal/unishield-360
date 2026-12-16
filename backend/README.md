@@ -64,6 +64,9 @@ A camera is a **webcam** (its index: `0` is the built-in one), a **network strea
 - **Passwords stay on the server.** A stream URL's password (and `password`, `token` or `key` query parameters) is returned as `***`. Sending the masked URL back keeps the stored password, so an administrator can change the path or port without retyping it. The audit log records every change with the password masked.
 - **First start.** When no camera is registered and `UNISHIELD_CAMERA_ENABLED` is on, the camera described by `UNISHIELD_CAMERA_ID`, `_SOURCE`, `_MIRROR` and `_HFOV_DEG` is registered (the laptop webcam by default), so a new installation works out of the box and an existing one keeps its camera.
 - **Live state.** Each camera reports `live`, `connecting`, `offline` (cannot be reached, with the reason), `stopped` or `disabled`, with its frame rate, delay and people in view.
+- **Rules and calibration per camera.** `mixing_enabled`, `uniform_enabled`, `mixing_distance_m` (0.5–50, new cameras take `UNISHIELD_MIXING_DISTANCE_M`), `distance_scale` (0.25–4, a correction for estimated distances) and `zones`. These, and the field of view, are applied to the running pipeline without a restart; a rule switched off server-wide stays off.
+- **Zones** (`app/cv/zones.py`). Up to 12 polygons per camera, corners as fractions of the picture: `watch` zones limit the rules to people standing inside them, `ignore` zones exclude people standing inside them. A person stands at the bottom middle of their box. People outside are drawn as "Not watched" and never sent to the recogniser, which also saves time. `GET /api/v1/cameras/{id}/snapshot` returns the picture the zones are drawn on.
+- **Evidence.** Each event stores its snapshot, a close-up of every person involved (`<snapshot>_man.jpg`, `<snapshot>_woman.jpg`) and `facts`: the rule, the distance and duration of a mixing event, whether the two were walking together (both moved the same way), and each person's track number and close-up. The web app writes the event sentence from the facts in the reader's language; `details` keeps an English sentence for logs.
 
 ### Live video speed
 
@@ -159,16 +162,17 @@ Settings are read from environment variables prefixed `UNISHIELD_`, or from `bac
 | GET, POST | `/api/v1/users` | List (`role`, `search`, `skip`, `limit`) / create users; owners and admins (admins cannot create owners or admins) |
 | GET, PATCH | `/api/v1/users/{id}` | Read / update a user, including role, activation and password reset; owners and admins (only owners change owner and admin accounts) |
 | GET | `/api/v1/audit` | Access log (`action`, `user_id`, `skip`, `limit`); owners and admins |
-| GET | `/api/v1/violations` | List violations, newest first (`status`, `type`, `skip`, `limit`) |
+| GET | `/api/v1/violations` | List violations, newest first (`status`, `type`, `skip`, `limit`), with their `facts` and close-ups |
 | GET | `/api/v1/violations/summary?since=` | Counts by policy type and status since a time, plus everything still pending (dashboard) |
 | POST | `/api/v1/violations/{id}/review?status=` | Set status: `pending`, `confirmed` or `dismissed` |
 | — | `/api/v1/attendance_module/...` | Courses, enrollment, sessions, marking, eligibility summaries |
 | GET | `/api/v1/attendance/{student_id}` | A student's attendance records |
 | GET | `/api/v1/cameras` | Cameras with their live state; admin and security |
 | POST | `/api/v1/cameras` | Add a camera (starts at once); owners and admins |
-| GET, PATCH, DELETE | `/api/v1/cameras/{id}` | Read / edit (restarts only on video changes) / remove a camera; editing and removing for owners and admins |
+| GET, PATCH, DELETE | `/api/v1/cameras/{id}` | Read / edit (rules, zones and calibration apply live; only source, mirror and on/off restart the camera) / remove a camera; editing and removing for owners and admins |
 | GET | `/api/v1/cameras/{id}/stream` | Live annotated MJPEG stream of one camera (503 if it is not running) |
 | GET | `/api/v1/cameras/{id}/status` | Live performance of one camera: frame rates, delay, engines, people |
+| GET | `/api/v1/cameras/{id}/snapshot` | The camera's current picture without overlays (JPEG), for drawing zones (503 if it is not running) |
 | GET | `/api/v1/video_feed`, `/api/v1/video_feed/status` | Stream and performance of the default camera (the first one running) |
 | GET | `/api/v1/media/{path}` | Evidence image (admin and security only) |
 | WS | `/ws/live-alerts` | Placeholder echo socket for admin and security; real alerts arrive in Module 16 |

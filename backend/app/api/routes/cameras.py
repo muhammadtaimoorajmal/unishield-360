@@ -17,7 +17,13 @@ from app.db import get_db
 from app.models import AuditAction, Camera, User
 from app.schemas import CameraCreate, CameraLive, CameraRead, CameraUpdate, LiveVideoStatus
 from app.services import audit
-from app.services.cameras import mask_source, slugify, source_kind, unmask_source
+from app.services.cameras import (
+    default_mixing_distance,
+    mask_source,
+    slugify,
+    source_kind,
+    unmask_source,
+)
 
 router = APIRouter(prefix="/api/v1/cameras", tags=["Cameras"])
 logger = logging.getLogger("unishield.cameras")
@@ -25,7 +31,18 @@ logger = logging.getLogger("unishield.cameras")
 MonitoringUser = Annotated[User, Depends(require_roles(*MONITORING))]
 AdminUser = Annotated[User, Depends(require_roles(*ADMINS))]
 
-REQUIRED_FIELDS = ("name", "source", "enabled", "mirror", "hfov_deg")
+REQUIRED_FIELDS = (
+    "name",
+    "source",
+    "enabled",
+    "mirror",
+    "hfov_deg",
+    "mixing_enabled",
+    "uniform_enabled",
+    "mixing_distance_m",
+    "distance_scale",
+    "zones",
+)
 
 
 def _manager(request: Request) -> Any:
@@ -44,6 +61,11 @@ def _read(camera: Camera, manager: Any) -> CameraRead:
         enabled=camera.enabled,
         mirror=camera.mirror,
         hfov_deg=camera.hfov_deg,
+        mixing_enabled=camera.mixing_enabled,
+        uniform_enabled=camera.uniform_enabled,
+        mixing_distance_m=camera.mixing_distance_m,
+        distance_scale=camera.distance_scale,
+        zones=camera.zones or [],
         created_at=camera.created_at,
         updated_at=camera.updated_at,
         live=CameraLive(**live),
@@ -66,6 +88,15 @@ def _free_key(db: Session, wanted: str) -> str:
     while f"{wanted[:60]}-{n}" in taken:
         n += 1
     return f"{wanted[:60]}-{n}"
+
+
+def _audit_value(field: str, value: Any) -> Any:
+    """A camera setting as the access log shows it: no password, zones as a count."""
+    if field == "source":
+        return mask_source(value)
+    if field == "zones":
+        return len(value or [])
+    return value
 
 
 def _apply(request: Request, camera: Camera) -> None:
@@ -95,7 +126,10 @@ def create_camera(
         key = payload.key
     else:
         key = _free_key(db, slugify(payload.name))
-    camera = Camera(key=key, **payload.model_dump(exclude={"key"}))
+    data = payload.model_dump(exclude={"key"}, mode="json")
+    if "mixing_distance_m" not in payload.model_fields_set:
+        data["mixing_distance_m"] = default_mixing_distance(request.app.state.settings)
+    camera = Camera(key=key, **data)
     db.add(camera)
     db.flush()
     audit.record(
@@ -107,6 +141,7 @@ def create_camera(
             "name": camera.name,
             "kind": source_kind(camera.source),
             "source": mask_source(camera.source),
+            "zones": len(camera.zones),
         },
         ip_address=client_ip(request),
     )
@@ -133,7 +168,7 @@ def update_camera(
     db: Session = Depends(get_db),
 ) -> Any:
     camera = _get_or_404(db, camera_id)
-    data = payload.model_dump(exclude_unset=True)
+    data = payload.model_dump(exclude_unset=True, mode="json")
     for field in REQUIRED_FIELDS:  # null means "leave as it is" for required fields
         if data.get(field) is None:
             data.pop(field, None)
@@ -143,10 +178,7 @@ def update_camera(
     for field, value in data.items():
         setattr(camera, field, value)
     changed = {
-        field: [
-            mask_source(before[field]) if field == "source" else before[field],
-            mask_source(value) if field == "source" else value,
-        ]
+        field: [_audit_value(field, before[field]), _audit_value(field, value)]
         for field, value in data.items()
         if before[field] != value
     }
@@ -217,3 +249,26 @@ def camera_status(
     pipeline = manager.get(camera_id) if manager is not None else None
     enabled = bool(manager is not None and manager.enabled and camera.enabled)
     return live_status(pipeline, enabled=enabled, camera_id=camera.key)
+
+
+@router.get(
+    "/{camera_id}/snapshot",
+    summary="Current picture of one camera, without overlays (JPEG)",
+    response_class=Response,
+    responses={
+        200: {"content": {"image/jpeg": {}}, "description": "The newest camera picture"},
+        503: {"description": "The camera is not running or has no picture yet"},
+    },
+)
+def camera_snapshot(
+    camera_id: int, request: Request, _: MonitoringUser, db: Session = Depends(get_db)
+) -> Response:
+    """The picture zones are drawn on: mirrored and resized like the analysed video,
+    so a zone's corners match what the rules see."""
+    _get_or_404(db, camera_id)
+    manager = _manager(request)
+    pipeline = manager.get(camera_id) if manager is not None else None
+    jpeg = pipeline.still_jpeg() if pipeline is not None and pipeline.running else None
+    if jpeg is None:
+        raise HTTPException(status_code=503, detail="Camera is not running")
+    return Response(content=jpeg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})

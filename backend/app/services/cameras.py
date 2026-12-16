@@ -51,6 +51,12 @@ def list_cameras(db: Session) -> list[Camera]:
     return list(db.scalars(select(Camera).order_by(Camera.id)))
 
 
+def default_mixing_distance(settings: Settings) -> float:
+    """The mixing distance of a new camera: ``UNISHIELD_MIXING_DISTANCE_M``, within the
+    range a camera accepts (0.5–50 m)."""
+    return min(50.0, max(0.5, settings.mixing_distance_m))
+
+
 def bootstrap_camera(db: Session, settings: Settings) -> Camera | None:
     """Register the camera from ``UNISHIELD_CAMERA_*`` when none is registered yet.
 
@@ -68,6 +74,7 @@ def bootstrap_camera(db: Session, settings: Settings) -> Camera | None:
         source=settings.camera_source,
         mirror=settings.camera_mirror,
         hfov_deg=settings.camera_hfov_deg,
+        mixing_distance_m=default_mixing_distance(settings),
         enabled=True,
     )
     db.add(camera)

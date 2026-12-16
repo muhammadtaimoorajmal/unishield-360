@@ -37,6 +37,9 @@ class FakePipeline:
         self.config = config
         self.camera_id = config.key
         self.started = self.stopped = False
+        #: Every call of :meth:`configure` (live rule changes).
+        self.configured: list[dict[str, Any]] = []
+        self.still: bytes | None = b"STILL"
         self.status = SimpleNamespace(
             running=False,
             camera_connected=False,
@@ -69,6 +72,12 @@ class FakePipeline:
     def connect(self, fps: float = 25.0, people: int = 2) -> None:
         self.status.camera_connected = True
         self.status.fps, self.status.latency_ms, self.status.people = fps, 41.26, people
+
+    def configure(self, **settings: Any) -> None:
+        self.configured.append(settings)
+
+    def still_jpeg(self) -> bytes | None:
+        return self.still
 
     def mjpeg_stream(self) -> Iterator[bytes]:
         yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\nJPEG\r\n"
@@ -510,3 +519,169 @@ def test_readiness_summarises_every_camera(
 def test_bootstrap_skips_an_empty_source(db: Session, settings: Settings) -> None:
     assert bootstrap_camera(db, settings.model_copy(update={"camera_source": " "})) is None
     assert db.scalars(select(Camera)).all() == []
+
+
+# --------------------------------------------------------------------------- site calibration
+DOOR = {"name": "Door", "kind": "watch", "points": [[0.1, 0.4], [0.9, 0.4], [0.9, 1], [0.1, 1]]}
+
+
+def test_live_settings_respect_the_server_wide_switches(settings: Settings) -> None:
+    camera = config(mixing_distance_m=3.0, distance_scale=0.8)
+    assert camera.live_settings(settings) == {
+        "camera_hfov_deg": 70.0,
+        "mixing_enabled": True,
+        "uniform_enabled": True,
+        "mixing_distance_m": 3.0,
+        "distance_scale": 0.8,
+        "zones": (),
+    }
+    off = settings.model_copy(update={"mixing_enabled": False, "uniform_enabled": False})
+    live = camera.live_settings(off)
+    assert (live["mixing_enabled"], live["uniform_enabled"]) == (False, False)
+
+
+def test_manager_updates_rules_without_a_restart(settings: Settings) -> None:
+    factory = Factory()
+    manager = make_manager(settings, factory)
+    manager.apply(config())
+    pipeline = factory.built[0]
+    assert pipeline.configured[0]["mixing_distance_m"] == 5.0  # applied before start
+
+    calibrated = config(hfov_deg=90.0, distance_scale=0.8, mixing_enabled=False)
+    assert not calibrated.restart_needed(config())
+    manager.apply(calibrated)
+    assert len(factory.built) == 1 and not pipeline.stopped
+    assert pipeline.configured[-1] == calibrated.live_settings(settings)
+
+    manager.apply(calibrated)  # unchanged: nothing to do
+    assert len(pipeline.configured) == 2
+    assert config(mirror=True).restart_needed(config())
+
+
+def test_camera_config_reads_zones(settings: Settings) -> None:
+    camera = SimpleNamespace(
+        id=1,
+        key="gate",
+        source="0",
+        enabled=True,
+        mirror=False,
+        hfov_deg=70.0,
+        mixing_enabled=True,
+        uniform_enabled=False,
+        mixing_distance_m=3.0,
+        distance_scale=1.2,
+        zones=[DOOR],
+    )
+    loaded = CameraConfig.of(camera)
+    assert (loaded.uniform_enabled, loaded.mixing_distance_m, loaded.distance_scale) == (
+        False,
+        3.0,
+        1.2,
+    )
+    assert loaded.zones[0].name == "Door" and loaded.zones[0].points[0] == (0.1, 0.4)
+    assert hash(loaded)  # configs stay hashable and comparable
+
+
+def test_camera_rules_and_zones_through_the_api(
+    client: TestClient, factory: Factory, db: Session
+) -> None:
+    created = client.post("/api/v1/cameras", json=GATE)
+    body = created.json()
+    assert (
+        body["mixing_enabled"],
+        body["uniform_enabled"],
+        body["mixing_distance_m"],
+        body["distance_scale"],
+        body["zones"],
+    ) == (True, True, 5.0, 1.0, [])
+
+    url = f"/api/v1/cameras/{body['id']}"
+    changed = client.patch(
+        url,
+        json={
+            "zones": [DOOR | {"name": "  Door  "}],
+            "distance_scale": 0.8,
+            "mixing_distance_m": 3,
+            "uniform_enabled": False,
+            "hfov_deg": 90,
+        },
+    )
+    assert changed.status_code == 200
+    updated = changed.json()
+    assert updated["zones"] == [DOOR]
+    assert (updated["distance_scale"], updated["mixing_distance_m"]) == (0.8, 3.0)
+    assert updated["uniform_enabled"] is False
+
+    # Calibration never restarts the camera: the running pipeline takes it on the fly.
+    assert len(factory.built) == 1
+    live = factory.built[0].configured[-1]
+    assert live["zones"][0].name == "Door"
+    assert (live["distance_scale"], live["uniform_enabled"], live["camera_hfov_deg"]) == (
+        0.8,
+        False,
+        90.0,
+    )
+
+    # The access log records how many zones there are, not their corners.
+    (event,) = _audit(db, AuditAction.CAMERA_UPDATED)
+    assert event.details["changes"]["zones"] == [0, 1]
+    assert event.details["changes"]["distance_scale"] == [1.0, 0.8]
+
+    # Sending the same zones again changes nothing.
+    client.patch(url, json={"zones": [DOOR]})
+    assert len(_audit(db, AuditAction.CAMERA_UPDATED)) == 1
+    assert client.patch(url, json={"zones": []}).json()["zones"] == []
+
+
+def test_new_cameras_take_the_server_mixing_distance(
+    app: FastAPI, client: TestClient, factory: Factory
+) -> None:
+    app.state.settings = app.state.settings.model_copy(update={"mixing_distance_m": 3.5})
+    assert client.post("/api/v1/cameras", json=GATE).json()["mixing_distance_m"] == 3.5
+    given = client.post("/api/v1/cameras", json=GATE | {"mixing_distance_m": 2})
+    assert given.json()["mixing_distance_m"] == 2.0
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"mixing_distance_m": 0.1},
+        {"mixing_distance_m": 80},
+        {"distance_scale": 0.1},
+        {"distance_scale": 5},
+        {"zones": [DOOR | {"points": [[0, 0], [1, 1]]}]},
+        {"zones": [DOOR | {"points": [[0, 0], [1.5, 0], [1, 1]]}]},
+        {"zones": [DOOR | {"kind": "count"}]},
+        {"zones": [DOOR | {"name": "x" * 61}]},
+        {"zones": [DOOR] * 13},
+    ],
+)
+def test_invalid_rules_are_rejected(client: TestClient, factory: Factory, change: dict) -> None:
+    assert client.post("/api/v1/cameras", json=GATE | change).status_code == 422
+    camera = client.post("/api/v1/cameras", json=GATE).json()
+    assert client.patch(f"/api/v1/cameras/{camera['id']}", json=change).status_code == 422
+
+
+def test_still_picture_for_drawing_zones(client: TestClient, factory: Factory) -> None:
+    camera = client.post("/api/v1/cameras", json=GATE).json()
+    url = f"/api/v1/cameras/{camera['id']}/snapshot"
+    response = client.get(url)
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/jpeg"
+    assert response.headers["cache-control"] == "no-store"
+    assert response.content == b"STILL"
+
+    factory.built[0].still = None  # no picture yet
+    assert client.get(url).status_code == 503
+    factory.built[0].stop()
+    assert client.get(url).json()["detail"] == "Camera is not running"
+    assert client.get("/api/v1/cameras/999/snapshot").status_code == 404
+
+
+def test_still_picture_needs_a_monitoring_role(
+    client_as: Callable[[Role], TestClient], factory: Factory
+) -> None:
+    camera = client_as(Role.ADMIN).post("/api/v1/cameras", json=GATE).json()
+    url = f"/api/v1/cameras/{camera['id']}/snapshot"
+    assert client_as(Role.SECURITY).get(url).status_code == 200
+    assert client_as(Role.STUDENT).get(url).status_code == 403

@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.cv.zones import MAX_NAME_LENGTH, MAX_POINTS, MAX_ZONES, MIN_POINTS, ZoneKind
 from app.services.cameras import KEY_PATTERN
 
 CameraState = Literal["live", "connecting", "offline", "stopped", "disabled"]
@@ -23,7 +24,52 @@ def _check_key(value: str | None) -> str | None:
     return value
 
 
-class CameraBase(BaseModel):
+Fraction = Annotated[float, Field(ge=0, le=1)]
+
+
+class ZoneSchema(BaseModel):
+    """A watch or ignore area, its corners as fractions of the picture (0–1)."""
+
+    name: str = Field(default="", max_length=MAX_NAME_LENGTH, examples=["Footpath"])
+    kind: ZoneKind = Field(
+        description="watch: only people standing in watch zones are checked; "
+        "ignore: people standing here are never checked"
+    )
+    points: list[tuple[Fraction, Fraction]] = Field(
+        min_length=MIN_POINTS,
+        max_length=MAX_POINTS,
+        description="Corners in drawing order, as (x, y) fractions of the width and height",
+        examples=[[[0.1, 0.5], [0.9, 0.5], [0.9, 1.0], [0.1, 1.0]]],
+    )
+
+    _strip_name = field_validator("name", mode="before")(_strip)
+
+
+Zones = Annotated[list[ZoneSchema], Field(max_length=MAX_ZONES)]
+
+
+class CameraRules(BaseModel):
+    """The rules a camera checks, and its site calibration."""
+
+    mixing_enabled: bool = Field(default=True, description="Check gender mixing on this camera")
+    uniform_enabled: bool = Field(default=True, description="Check uniform on this camera")
+    mixing_distance_m: float = Field(
+        default=5.0,
+        ge=0.5,
+        le=50,
+        description="A man and a woman closer than this, in metres, are a mixing event",
+    )
+    distance_scale: float = Field(
+        default=1.0,
+        ge=0.25,
+        le=4,
+        description="Correction for estimated distances: measured ÷ shown "
+        "(e.g. 0.8 when a 2 m gap shows as 2.5 m)",
+    )
+    zones: Zones = Field(default_factory=list)
+
+
+class CameraBase(CameraRules):
     name: str = Field(min_length=1, max_length=120, examples=["Main gate"])
     location: str | None = Field(default=None, max_length=120, examples=["North entrance"])
     source: str = Field(
@@ -64,6 +110,11 @@ class CameraUpdate(BaseModel):
     enabled: bool | None = None
     mirror: bool | None = None
     hfov_deg: float | None = Field(default=None, ge=10, le=170)
+    mixing_enabled: bool | None = None
+    uniform_enabled: bool | None = None
+    mixing_distance_m: float | None = Field(default=None, ge=0.5, le=50)
+    distance_scale: float | None = Field(default=None, ge=0.25, le=4)
+    zones: Zones | None = None
 
     _strip_text = field_validator("name", "location", "source", mode="before")(_strip)
 
@@ -94,6 +145,11 @@ class CameraRead(BaseModel):
     enabled: bool
     mirror: bool
     hfov_deg: float
+    mixing_enabled: bool
+    uniform_enabled: bool
+    mixing_distance_m: float
+    distance_scale: float
+    zones: list[ZoneSchema]
     created_at: datetime
     updated_at: datetime
     live: CameraLive

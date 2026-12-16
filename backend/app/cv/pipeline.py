@@ -26,9 +26,9 @@ import logging
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -50,6 +50,7 @@ from app.cv.recognition import (
 from app.cv.sources import mask_source
 from app.cv.taxonomy import ClassMeaning, Gender
 from app.cv.tracker import ByteTracker
+from app.cv.zones import ZoneMap
 from app.models import Violation
 from app.models.enums import ViolationType
 
@@ -73,6 +74,10 @@ SMOOTHING = 0.1
 # Overlay colours (BGR). The monitoring page legend uses the same colours.
 GREEN, RED, WHITE = (60, 170, 40), (40, 40, 220), (255, 255, 255)
 VIOLET, BLUE, GREY = (170, 60, 150), (200, 120, 30), (130, 130, 130)
+#: Outline colours of watch and ignore zones.
+TEAL, SLATE = (170, 150, 20), (110, 100, 90)
+#: Share of a person's box added on every side of their evidence crop.
+CROP_MARGIN = 0.12
 #: Margin given to one detection of the custom model's policy classes.
 CLASS_EVIDENCE = 0.05
 
@@ -83,6 +88,11 @@ class PolicyEvent:
     details: str
     frame: np.ndarray
     confidence: float
+    #: What happened, as data the web app can put into words in any language, e.g.
+    #: ``{"rule": "mixing", "distance_m": 1.4, "seconds": 2.0, "people": [...]}``.
+    facts: dict[str, Any] = field(default_factory=dict)
+    #: A close-up of each person involved: (role, track id, image).
+    crops: list[tuple[str, int, np.ndarray]] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -194,6 +204,39 @@ def draw_tag(frame: np.ndarray, text: str, a: tuple[int, int], b: tuple[int, int
     )
 
 
+def draw_zones(frame: np.ndarray, zones: ZoneMap) -> None:
+    """Outline each zone with its name, so viewers can see which parts are watched."""
+    h, w = frame.shape[:2]
+    for zone in zones.zones:
+        points = np.array([(round(x * w), round(y * h)) for x, y in zone.points], np.int32)
+        color = TEAL if zone.kind == "watch" else SLATE
+        cv2.polylines(frame, [points], True, color, 1, cv2.LINE_AA)
+        if zone.name:
+            x, y = points.min(axis=0)
+            cv2.putText(
+                frame,
+                zone.name,
+                (int(x) + 4, max(12, int(y) + 14)),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.4,
+                color,
+                1,
+                cv2.LINE_AA,
+            )
+
+
+def evidence_crop(image: np.ndarray, box: tuple[float, ...]) -> np.ndarray | None:
+    """A close-up of one person (box in ``image`` pixels), with a little margin."""
+    h, w = image.shape[:2]
+    x1, y1, x2, y2 = box[:4]
+    mx, my = (x2 - x1) * CROP_MARGIN, (y2 - y1) * CROP_MARGIN
+    left, top = max(0, int(x1 - mx)), max(0, int(y1 - my))
+    right, bottom = min(w, int(x2 + mx)), min(h, int(y2 + my))
+    if right - left < 2 or bottom - top < 2:
+        return None
+    return image[top:bottom, left:right].copy()
+
+
 def snapshot_filename(event_type: str, now: datetime | None = None) -> str:
     """Collision-free snapshot name (the prototype dropped the day: audit A-05)."""
     now = now or datetime.now(UTC)
@@ -219,6 +262,8 @@ class VideoPipeline:
         mixing_min_seconds: float = 1.0,
         camera_hfov_deg: float = 70.0,
         person_height_m: float = 1.7,
+        distance_scale: float = 1.0,
+        zones: Iterable[Any] = (),
         track_threshold: float = 0.5,
         recognitions_per_frame: int = 2,
         cooldown_seconds: float = 60.0,
@@ -248,6 +293,9 @@ class VideoPipeline:
         self.mixing_enabled = mixing_enabled
         self.camera_hfov_deg = camera_hfov_deg
         self.person_height_m = person_height_m
+        #: Correction applied to every estimated distance (site calibration).
+        self.distance_scale = distance_scale
+        self.zones = ZoneMap(zones)
         self.recognitions_per_frame = max(1, recognitions_per_frame)
         self.cooldown_seconds = cooldown_seconds
         self.reconnect_seconds = reconnect_seconds
@@ -339,6 +387,34 @@ class VideoPipeline:
         self._status.camera_connected = False
         logger.info("Video pipeline stopped (camera=%s)", self.camera_id)
 
+    def configure(
+        self,
+        *,
+        uniform_enabled: bool | None = None,
+        mixing_enabled: bool | None = None,
+        mixing_distance_m: float | None = None,
+        distance_scale: float | None = None,
+        zones: Iterable[Any] | None = None,
+        camera_hfov_deg: float | None = None,
+    ) -> None:
+        """Change the camera's rules and zones while it runs (no restart, no lost tracks).
+
+        Each value is swapped in one assignment, which the processing thread picks up
+        on its next frame.
+        """
+        if zones is not None:
+            self.zones = ZoneMap(zones)
+        if camera_hfov_deg is not None:
+            self.camera_hfov_deg = camera_hfov_deg
+        if distance_scale is not None:
+            self.distance_scale = distance_scale
+        if mixing_distance_m is not None:
+            self.mixing.distance_m = mixing_distance_m
+        if uniform_enabled is not None:
+            self.uniform_enabled = uniform_enabled
+        if mixing_enabled is not None:
+            self.mixing_enabled = mixing_enabled
+
     @property
     def running(self) -> bool:
         return self._status.running and not self._stop.is_set()
@@ -402,6 +478,20 @@ class VideoPipeline:
                 f"Content-Length: {len(jpeg)}\r\n\r\n"
             )
             yield head.encode() + jpeg + b"\r\n"
+
+    def still_jpeg(self) -> bytes | None:
+        """The newest camera picture without overlays, as the pipeline sees it (mirrored
+        and resized): the background on which zones are drawn. ``None`` before the first
+        frame."""
+        with self._latest_cond:
+            latest = self._latest
+        if latest is None:
+            return None
+        frame = cv2.flip(latest[1], 1) if self.mirror else latest[1]
+        ok, buffer = cv2.imencode(
+            ".jpg", fit_frame(frame, self.frame_size), [cv2.IMWRITE_JPEG_QUALITY, 90]
+        )
+        return buffer.tobytes() if ok else None
 
     # ------------------------------------------------------------------ capture
     def _open_capture(self) -> bool:
@@ -668,12 +758,17 @@ class VideoPipeline:
         if timings is not None:
             self._status.inference_ms = timings.total_ms
 
+        zones = self.zones  # one rule set for the whole frame, even if it changes meanwhile
+        outside: list[dict[str, Any]] = []
         for obj in self.tracker.update(detections):
             x1, y1, x2, y2 = obj["box"]
             x1, y1, x2, y2 = max(0, x1), max(0, y1), min(w, x2), min(h, y2)
             if x2 <= x1 or y2 <= y1:
                 continue
             obj["box"] = (x1, y1, x2, y2)
+            if not zones.covers(obj["box"], w, h):
+                outside.append(obj)
+                continue
             if self.taxonomy is not None:
                 observation = observation_for(self.taxonomy.meaning(obj["class_id"]))
                 if observation is None:  # never produced by the detector; defensive
@@ -684,6 +779,15 @@ class VideoPipeline:
 
         if self.recognizer is not None and people:
             self._recognise(original, people, scale, now)
+
+        if zones:
+            draw_zones(frame, zones)
+        for person in outside:
+            draw_label(frame, f"#{person['track_id']} Not watched", person["box"], GREY)
+
+        def crop(role: str, person: dict[str, Any]) -> list[tuple[str, int, np.ndarray]]:
+            image = evidence_crop(original, tuple(v * scale for v in person["box"]))
+            return [] if image is None else [(role, person["track_id"], image)]
 
         for person in people:
             track_id = person["track_id"]
@@ -696,12 +800,16 @@ class VideoPipeline:
                         f"Man (track {track_id}) not in uniform ({self.uniform_description})",
                         frame,
                         confidence=float(person["conf"]),
+                        facts={"rule": "uniform", "people": [{"role": "man", "track": track_id}]},
+                        crops=crop("man", person),
                     )
                 )
             draw_label(frame, f"#{track_id} {caption}", person["box"], color)
 
         if self.mixing_enabled:
-            camera = CameraModel(w, h, self.camera_hfov_deg, self.person_height_m)
+            camera = CameraModel(
+                w, h, self.camera_hfov_deg, self.person_height_m, scale=self.distance_scale
+            )
             close, new = self.mixing.update(people, camera, now)
             by_id = {p["track_id"]: p for p in people}
             for pair in close:
@@ -714,14 +822,25 @@ class VideoPipeline:
                 key = "proximity_{}_{}".format(*pair["track_ids"])
                 if not self._cooldown_ok(key, now):
                     continue
-                p1, p2 = (by_id[i] for i in pair["track_ids"])
+                man, woman = by_id[pair["man"]], by_id[pair["woman"]]
                 events.append(
                     PolicyEvent(
                         ViolationType.PROXIMITY,
                         f"Man (track {pair['man']}) and woman (track {pair['woman']}) "
                         f"within {pair['distance']:.1f} m for {pair['seconds']:.0f} s",
                         frame,
-                        confidence=float(min(p1["conf"], p2["conf"])),
+                        confidence=float(min(man["conf"], woman["conf"])),
+                        facts={
+                            "rule": "mixing",
+                            "distance_m": round(pair["distance"], 1),
+                            "seconds": round(pair["seconds"], 1),
+                            "together": pair["together"],
+                            "people": [
+                                {"role": "man", "track": pair["man"]},
+                                {"role": "woman", "track": pair["woman"]},
+                            ],
+                        },
+                        crops=crop("man", man) + crop("woman", woman),
                     )
                 )
         self._status.people = len(people)
@@ -733,10 +852,21 @@ class VideoPipeline:
 
     def _record(self, event: PolicyEvent) -> None:
         filename = snapshot_filename(event.type.value)
+        facts = {**event.facts, "people": [dict(p) for p in event.facts.get("people", [])]}
         try:
             self.snapshot_dir.mkdir(parents=True, exist_ok=True)
             if not cv2.imwrite(str(self.snapshot_dir / filename), event.frame):
                 raise OSError(f"could not write snapshot {filename}")
+            # A close-up of each person next to the snapshot: "<snapshot>_man.jpg".
+            stem = Path(filename).stem
+            for role, track_id, image in event.crops:
+                name = f"{stem}_{role}.jpg"
+                if not cv2.imwrite(str(self.snapshot_dir / name), image):
+                    logger.warning("Could not write evidence crop %s", name)
+                    continue
+                for person in facts["people"]:
+                    if person.get("track") == track_id:
+                        person["crop"] = f"{self.snapshot_prefix}/{name}"
             with self.session_factory() as db:
                 db.add(
                     Violation(
@@ -745,6 +875,7 @@ class VideoPipeline:
                         snapshot_path=f"{self.snapshot_prefix}/{filename}",
                         confidence_score=round(event.confidence, 4),
                         details=event.details,
+                        facts=facts or None,
                     )
                 )
                 db.commit()

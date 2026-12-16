@@ -11,9 +11,10 @@ themselves as the scale (a pinhole camera model):
 When a box is cut off by the edge of the frame (a person close to the camera), its
 height understates the body, so its width (shoulders, about 0.5 m) is used instead.
 The estimate is good to roughly ±20 % — enough to tell "walking together" (1–2 m)
-from "passing on the other side of the road" (10 m) — and per-camera calibration can
-refine it later. A pair is flagged only after staying within the distance for
-``min_seconds``, so one misplaced box never raises an event.
+from "passing on the other side of the road" (10 m) — and per-camera calibration
+refines it: ``scale`` corrects every distance of a camera. A pair is flagged only
+after staying within the distance for ``min_seconds``, so one misplaced box never
+raises an event.
 """
 
 from __future__ import annotations
@@ -34,6 +35,15 @@ MIN_UPRIGHT_RATIO = 1.8
 #: A pair may leave the distance (or a detection may be missed) for this long without
 #: resetting its timer.
 GAP_TOLERANCE_SECONDS = 1.0
+#: Two people "walk together" when each has moved at least this far (metres) since they
+#: came close, in about the same direction (cosine of the angle) and at similar speeds.
+#: An event is raised after about a second together: people standing still drift by
+#: 0.02–0.08 m in that time (box jitter), people walking past a fixed camera by 0.15 m
+#: and more. Movement is measured on the ground, so a camera that pans to follow two
+#: people sees them as standing.
+TOGETHER_MIN_METRES = 0.15
+TOGETHER_MIN_COSINE = 0.8
+TOGETHER_MIN_SPEED_RATIO = 0.5
 
 
 def center_distance(box1: Box, box2: Box) -> float:
@@ -50,6 +60,8 @@ class CameraModel:
     #: Horizontal field of view in degrees (70° suits most webcams and CCTV lenses).
     hfov_deg: float = 70.0
     person_height_m: float = 1.7
+    #: Site calibration: every distance is multiplied by this (1 = no correction).
+    scale: float = 1.0
 
     @property
     def focal_px(self) -> float:
@@ -62,11 +74,26 @@ class CameraModel:
         cut_off = (y1 <= 1 or y2 >= self.height - 1) and h < MIN_UPRIGHT_RATIO * w
         depth = self.focal_px * (BODY_WIDTH_M / w if cut_off else self.person_height_m / h)
         sideways = ((x1 + x2) / 2 - self.width / 2) * depth / self.focal_px
-        return sideways, depth
+        return sideways * self.scale, depth * self.scale
 
     def distance(self, box1: Box, box2: Box) -> float:
         (xa, za), (xb, zb) = self.position(box1), self.position(box2)
         return math.hypot(xa - xb, za - zb)
+
+
+Position = tuple[float, float]
+
+
+def moving_together(start: tuple[Position, Position], now: tuple[Position, Position]) -> bool:
+    """Whether two people moved the same way between two moments (ground positions)."""
+    (ax0, az0), (bx0, bz0) = start
+    (ax1, az1), (bx1, bz1) = now
+    da, db = (ax1 - ax0, az1 - az0), (bx1 - bx0, bz1 - bz0)
+    la, lb = math.hypot(*da), math.hypot(*db)
+    if min(la, lb) < TOGETHER_MIN_METRES:
+        return False
+    cosine = (da[0] * db[0] + da[1] * db[1]) / (la * lb)
+    return cosine >= TOGETHER_MIN_COSINE and min(la, lb) / max(la, lb) >= TOGETHER_MIN_SPEED_RATIO
 
 
 @dataclass(slots=True)
@@ -74,6 +101,8 @@ class PairState:
     since: float
     last_close: float
     distance: float
+    #: Where both people stood when they came close (in key order).
+    start: tuple[Position, Position] = ((0.0, 0.0), (0.0, 0.0))
     flagged: bool = False
 
 
@@ -90,6 +119,9 @@ class GenderMixingAnalyzer:
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """Feed one frame. ``people`` items need ``track_id``, ``box`` and ``gender``.
 
+        Each pair also says whether the two are ``together``: both moved the same way
+        since they came close (walking side by side rather than standing or passing).
+
         Returns ``(close, new)``: every mixed pair within the distance right now (to
         draw), and the pairs that have just stayed close for ``min_seconds`` (to
         record). A pair is reported as new once; it can be reported again only after
@@ -105,10 +137,12 @@ class GenderMixingAnalyzer:
                 if distance > self.distance_m:
                     continue
                 key = tuple(sorted((first["track_id"], second["track_id"])))
+                a, b = (first, second) if first["track_id"] == key[0] else (second, first)
+                positions = (camera.position(a["box"]), camera.position(b["box"]))
                 state = self.pairs.get(key)
                 if state is None or now - state.last_close > GAP_TOLERANCE_SECONDS:
                     state = self.pairs[key] = PairState(
-                        since=now, last_close=now, distance=distance
+                        since=now, last_close=now, distance=distance, start=positions
                     )
                 state.last_close, state.distance = now, distance
                 man, woman = (first, second) if first["gender"] is Gender.MALE else (second, first)
@@ -118,6 +152,7 @@ class GenderMixingAnalyzer:
                     "woman": woman["track_id"],
                     "distance": distance,
                     "seconds": now - state.since,
+                    "together": moving_together(state.start, positions),
                 }
                 close.append(pair)
                 if not state.flagged and now - state.since >= self.min_seconds:

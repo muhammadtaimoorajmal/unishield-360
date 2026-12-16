@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from app.models.enums import ViolationStatus, ViolationType
 
@@ -19,6 +20,37 @@ def media_url(path: str | None) -> str | None:
     return MEDIA_URL_PREFIX + path.lstrip("/")
 
 
+class EventPerson(BaseModel):
+    """One person involved in an event."""
+
+    role: Literal["man", "woman"]
+    #: The person's track number on the camera (as shown on the live video).
+    track: int
+    #: Location of the person's close-up inside the media directory.
+    crop: str | None = None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def crop_url(self) -> str | None:
+        """Where the close-up can be fetched (requires a monitoring role)."""
+        return media_url(self.crop)
+
+
+class EventFacts(BaseModel):
+    """What happened, as data, so the web app can describe it in the reader's language."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    rule: Literal["mixing", "uniform"]
+    #: Estimated distance between the man and the woman (mixing), in metres.
+    distance_m: float | None = None
+    #: How long they stayed that close when the event was raised (mixing), in seconds.
+    seconds: float | None = None
+    #: Whether the two were walking together (both moved the same way) (mixing).
+    together: bool | None = None
+    people: list[EventPerson] = Field(default_factory=list)
+
+
 class ViolationRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -31,6 +63,7 @@ class ViolationRead(BaseModel):
     confidence_score: float | None = None
     status: ViolationStatus
     details: str | None = None
+    facts: EventFacts | None = None
     reviewed_by_id: int | None = None
     reviewed_at: datetime | None = None
 

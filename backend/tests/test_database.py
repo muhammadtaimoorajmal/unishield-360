@@ -147,6 +147,29 @@ def rows(engine: Engine, sql: str) -> list[tuple[object, ...]]:
         return [tuple(row) for row in connection.execute(text(sql))]
 
 
+CAMERA_ROW = {
+    "key": "'gate'",
+    "name": "'Gate'",
+    "source": "'0'",
+    "enabled": "1",
+    "mirror": "0",
+    "hfov_deg": "70",
+    "mixing_enabled": "1",
+    "uniform_enabled": "1",
+    "mixing_distance_m": "5",
+    "distance_scale": "1",
+    "zones": "'[]'",
+    "created_at": "'2026-01-01'",
+    "updated_at": "'2026-01-01'",
+}
+
+
+def camera_insert(**values: str) -> str:
+    """An INSERT of a valid camera row, with some columns replaced (SQL literals)."""
+    row = {**CAMERA_ROW, **values}
+    return "INSERT INTO cameras ({}) VALUES ({})".format(", ".join(row), ", ".join(row.values()))
+
+
 # --------------------------------------------------------------------------- fresh
 def test_fresh_database_matches_models(migrated_engine: Engine) -> None:
     assert current_revision(migrated_engine) == head_revision()
@@ -253,6 +276,33 @@ def test_new_database_file_is_not_backed_up(tmp_path: Path) -> None:
 
 
 # --------------------------------------------------------------------------- constraints
+def test_valid_camera_row_is_accepted(migrated_engine: Engine) -> None:
+    """The invalid-row cases below differ from this row in one column only."""
+    with migrated_engine.begin() as connection:
+        connection.execute(text(camera_insert()))
+
+
+def test_cameras_registered_before_site_calibration_get_default_rules(
+    migrated_engine: Engine,
+) -> None:
+    memory_engine = migrated_engine
+    downgrade_database(memory_engine, "0006")
+    with memory_engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO cameras (key, name, source, enabled, mirror, hfov_deg, created_at, "
+                "updated_at) VALUES ('gate', 'Gate', '0', 1, 0, 70, '2026-01-01', '2026-01-01')"
+            )
+        )
+    upgrade_database(memory_engine)
+    assert rows(
+        memory_engine,
+        "SELECT mixing_enabled, uniform_enabled, mixing_distance_m, distance_scale, zones "
+        "FROM cameras",
+    ) == [(1, 1, 5.0, 1.0, "[]")]
+    assert schema_diff(memory_engine) == []
+
+
 @pytest.mark.parametrize(
     "sql",
     [
@@ -268,10 +318,10 @@ def test_new_database_file_is_not_backed_up(tmp_path: Path) -> None:
         "VALUES (999, 999, 'both', '2026-01-01')",
         "INSERT INTO violations (timestamp, type, camera_id, confidence_score, status) "
         "VALUES ('2026-01-01', 'uniform', 'cam', 1.5, 'pending')",
-        "INSERT INTO cameras (key, name, source, enabled, mirror, hfov_deg, created_at, "
-        "updated_at) VALUES ('gate', 'Gate', '0', 1, 0, 5, '2026-01-01', '2026-01-01')",
-        "INSERT INTO cameras (key, name, source, enabled, mirror, hfov_deg, created_at, "
-        "updated_at) VALUES ('', 'Gate', '0', 1, 0, 70, '2026-01-01', '2026-01-01')",
+        camera_insert(hfov_deg="5"),
+        camera_insert(key="''"),
+        camera_insert(mixing_distance_m="0.1"),
+        camera_insert(distance_scale="9"),
         "INSERT INTO audit_events (action, created_at) VALUES ('camera_exploded', '2026-01-01')",
     ],
     ids=[
@@ -283,6 +333,8 @@ def test_new_database_file_is_not_backed_up(tmp_path: Path) -> None:
         "confidence",
         "camera-hfov",
         "camera-key",
+        "camera-mixing-distance",
+        "camera-scale",
         "audit-action",
     ],
 )

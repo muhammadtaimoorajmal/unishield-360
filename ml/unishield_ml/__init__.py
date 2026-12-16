@@ -14,4 +14,4 @@ Commands (``python -m unishield_ml --help``):
 * ``benchmark`` measure detection speed on this machine
 """
 
-__version__ = "0.12.0"
+__version__ = "0.13.0"

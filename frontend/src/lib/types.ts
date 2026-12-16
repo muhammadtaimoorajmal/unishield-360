@@ -100,8 +100,30 @@ export type Violation = {
   confidence_score: number | null;
   status: ViolationStatus;
   details: string | null;
+  /** What happened, as data, so it can be described in the reader's language (newer events). */
+  facts: EventFacts | null;
   reviewed_by_id: number | null;
   reviewed_at: string | null;
+};
+
+export type EventPerson = {
+  role: "man" | "woman";
+  /** Track number shown next to the person on the live video. */
+  track: number;
+  crop: string | null;
+  /** Close-up of the person (requires a monitoring role). */
+  crop_url: string | null;
+};
+
+export type EventFacts = {
+  rule: "mixing" | "uniform";
+  /** Estimated distance between the man and the woman, in metres (mixing). */
+  distance_m: number | null;
+  /** How long they had stayed that close, in seconds (mixing). */
+  seconds: number | null;
+  /** Both moved the same way while close: walking together (mixing). */
+  together: boolean | null;
+  people: EventPerson[];
 };
 
 export type ViolationSummary = {
@@ -159,6 +181,16 @@ export type LiveVideoStatus = {
 
 export type CameraKind = "webcam" | "stream" | "file";
 
+/** watch: only people standing in watch zones are checked; ignore: never checked here. */
+export type ZoneKind = "watch" | "ignore";
+
+export type Zone = {
+  name: string;
+  kind: ZoneKind;
+  /** Corners as [x, y] fractions (0–1) of the picture's width and height. */
+  points: [number, number][];
+};
+
 /** live: delivering frames; connecting: starting or reconnecting; offline: unreachable;
  * stopped: enabled but not running; disabled: switched off (or video is off on the server). */
 export type CameraState = "live" | "connecting" | "offline" | "stopped" | "disabled";
@@ -176,6 +208,13 @@ export type Camera = {
   mirror: boolean;
   /** Horizontal field of view of the lens, in degrees. */
   hfov_deg: number;
+  mixing_enabled: boolean;
+  uniform_enabled: boolean;
+  /** A man and a woman closer than this, in metres, are a mixing event. */
+  mixing_distance_m: number;
+  /** Site calibration: every estimated distance is multiplied by this. */
+  distance_scale: number;
+  zones: Zone[];
   created_at: string;
   updated_at: string;
   live: {

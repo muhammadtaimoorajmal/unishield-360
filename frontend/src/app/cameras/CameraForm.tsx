@@ -1,6 +1,6 @@
 "use client";
 
-import { FileVideo, FlipHorizontal2, Power, Radio, Webcam } from "lucide-react";
+import { FileVideo, FlipHorizontal2, Power, Radio, Shirt, UsersRound, Webcam } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { toast } from "sonner";
 
@@ -15,6 +15,8 @@ import type { Camera, CameraKind } from "@/lib/types";
 
 /** Most webcams and fixed CCTV lenses see about 70° across. */
 const DEFAULT_FOV = 70;
+/** The campus policy: a man and a woman within 5 m of each other. */
+const DEFAULT_DISTANCE = 5;
 const MASK = "***";
 
 type FormState = {
@@ -26,6 +28,10 @@ type FormState = {
   hfov: string;
   mirror: boolean;
   enabled: boolean;
+  mixing: boolean;
+  uniform: boolean;
+  distance: string;
+  scale: string;
 };
 
 function initialState(camera: Camera | null): FormState {
@@ -41,6 +47,10 @@ function initialState(camera: Camera | null): FormState {
     // New webcams face the people they film, so they are mirrored like a video call.
     mirror: camera?.mirror ?? true,
     enabled: camera?.enabled ?? true,
+    mixing: camera?.mixing_enabled ?? true,
+    uniform: camera?.uniform_enabled ?? true,
+    distance: String(camera?.mixing_distance_m ?? DEFAULT_DISTANCE),
+    scale: String(camera?.distance_scale ?? 1),
   };
 }
 
@@ -74,6 +84,10 @@ export function CameraForm({
       hfov_deg: Number(form.hfov),
       mirror: form.mirror,
       enabled: form.enabled,
+      mixing_enabled: form.mixing,
+      uniform_enabled: form.uniform,
+      mixing_distance_m: Number(form.distance),
+      distance_scale: Number(form.scale),
     };
     try {
       const saved = await apiJson<Camera>(camera ? `/api/v1/cameras/${camera.id}` : "/api/v1/cameras", {
@@ -212,6 +226,62 @@ export function CameraForm({
           onChange={(value) => set("enabled", value)}
         />
       </div>
+
+      <fieldset className="flex flex-col gap-4 rounded-lg border border-border p-4">
+        <legend className="px-1 text-sm font-medium">{t("monitoring.editor.rules")}</legend>
+        <p className="-mt-2 text-xs text-muted-foreground">{t("monitoring.editor.rulesHint")}</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Toggle
+            icon={<UsersRound className="size-4 text-mixing" aria-hidden="true" />}
+            label={t("monitoring.editor.mixing")}
+            hint={t("monitoring.editor.mixingHint")}
+            checked={form.mixing}
+            onChange={(value) => set("mixing", value)}
+          />
+          <Toggle
+            icon={<Shirt className="size-4 text-uniform" aria-hidden="true" />}
+            label={t("monitoring.editor.uniform")}
+            hint={t("monitoring.editor.uniformHint")}
+            checked={form.uniform}
+            onChange={(value) => set("uniform", value)}
+          />
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label={t("monitoring.editor.distance")} hint={t("monitoring.editor.distanceHint")}>
+            <div className="flex items-center gap-2">
+              <Input
+                required
+                type="number"
+                min={0.5}
+                max={50}
+                step={0.1}
+                dir="ltr"
+                className="w-28 tabular"
+                disabled={!form.mixing}
+                value={form.distance}
+                onChange={(e) => set("distance", e.target.value)}
+              />
+              <span className="text-sm text-muted-foreground">{t("monitoring.editor.metres")}</span>
+            </div>
+          </Field>
+          <Field label={t("monitoring.editor.scale")} hint={t("monitoring.editor.scaleHint")}>
+            <div className="flex items-center gap-2">
+              <Input
+                required
+                type="number"
+                min={0.25}
+                max={4}
+                step={0.01}
+                dir="ltr"
+                className="w-28 tabular"
+                value={form.scale}
+                onChange={(e) => set("scale", e.target.value)}
+              />
+              <span className="text-sm text-muted-foreground">{t("monitoring.editor.times")}</span>
+            </div>
+          </Field>
+        </div>
+      </fieldset>
 
       <DialogFormFooter>
         <Button variant="secondary" onClick={onCancel} disabled={saving}>

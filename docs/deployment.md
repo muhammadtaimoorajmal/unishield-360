@@ -101,7 +101,20 @@ A camera is a **network stream** (the RTSP or HTTP address from the camera's man
 
 For a development machine with a webcam, run the backend natively (see the [README](../README.md#get-started)): the built-in webcam is registered on first start.
 
-Set each camera's lens width so distances in metres are estimated correctly: **Field of view** in the camera's settings is the horizontal angle from the camera's data sheet (typical values: 60–80° for fixed CCTV lenses, 90–110° for wide-angle ones). The policies themselves (`UNISHIELD_MIXING_*`, `UNISHIELD_UNIFORM_*`) are listed in [`backend/.env.example`](../backend/.env.example) and described in [models.md](models.md).
+### Calibrating each camera
+
+Every camera has its own rules and calibration, set by an administrator on the **Live monitoring** page. Changes take effect at once, without restarting the camera:
+
+1. **Field of view.** In the camera's settings, enter the horizontal angle from the lens data sheet (typical values: 60–80° for fixed CCTV lenses, 90–110° for wide-angle ones). It sets the scale of every distance.
+2. **Check a known distance.** Ask two people to stand a measured distance apart (2 m is convenient) in the middle of the scene. When the system decides who is who, the video shows the estimated gap between a man and a woman ("Mixing 2.5 m"). Set **Distance correction** to measured ÷ shown (2 ÷ 2.5 = 0.8). Leave it at 1 if the estimate is close.
+3. **Rules.** Switch gender mixing or uniform off for this camera if it does not apply there, and set its **mixing distance** (5 m by default, from `UNISHIELD_MIXING_DISTANCE_M`). A rule switched off in `.env` stays off on every camera.
+4. **Zones.** Choose **Zones** on the camera and draw on its current picture:
+   - **watch** zones: when a camera has any, only people standing inside one are checked (for example the footpath in front of the gate, not the public road behind it);
+   - **ignore** zones: people standing there are never checked (a reception desk where visitors meet, a poster or screen showing people).
+
+   People count where their feet are, so draw zones on the ground. The video outlines watch zones in teal and ignore zones in grey, and marks people outside them as "Not watched".
+
+The policies themselves (`UNISHIELD_MIXING_*`, `UNISHIELD_UNIFORM_*`) are listed in [`backend/.env.example`](../backend/.env.example) and described in [models.md](models.md).
 
 Before relying on the system, record a few minutes from each camera position and check it with the [scenario runner](scenario-testing.md).
 

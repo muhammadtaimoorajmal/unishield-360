@@ -40,6 +40,11 @@ const FIELD_LABELS: Record<string, MessageKeys> = {
   enabled: "users.audit.field.enabled",
   mirror: "users.audit.field.mirror",
   hfov_deg: "users.audit.field.hfov_deg",
+  mixing_enabled: "users.audit.field.mixing_enabled",
+  uniform_enabled: "users.audit.field.uniform_enabled",
+  mixing_distance_m: "users.audit.field.mixing_distance_m",
+  distance_scale: "users.audit.field.distance_scale",
+  zones: "users.audit.field.zones",
 };
 
 /**

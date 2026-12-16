@@ -27,6 +27,7 @@ import { EmptyState, ErrorState, Skeleton } from "@/components/ui/feedback";
 import { type MessageKeys, intlLocale, useI18n } from "@/i18n";
 import { isAdmin, isMonitoring, isStaff, roleLabel } from "@/lib/access";
 import type { CurrentUser } from "@/lib/api";
+import { describeEvent } from "@/lib/event-text";
 import { onEventsChanged } from "@/lib/events";
 import { firstName, formatNumber, formatPercent, greetingKey, startOfTodayIso, timeAgo } from "@/lib/format";
 import { EVENT_STATUS, EVENT_TYPE, eligibilityStyle, instructorLabel } from "@/lib/labels";
@@ -202,7 +203,7 @@ function RecentEvent({ event }: { event: Violation }) {
             <bdi className="text-xs text-muted-foreground">{event.camera_id}</bdi>
           </div>
           <p className="mt-1 truncate text-sm text-muted-foreground">
-            {event.details ?? t("dashboard.monitoring.noDetails")}
+            {describeEvent(event, t) ?? t("dashboard.monitoring.noDetails")}
           </p>
         </div>
         <div className="hidden shrink-0 flex-col items-end gap-1 sm:flex">

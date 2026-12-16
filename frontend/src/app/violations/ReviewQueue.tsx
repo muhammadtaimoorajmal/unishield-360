@@ -15,6 +15,7 @@ import { type SegmentOption, Segmented } from "@/components/ui/segmented";
 import { type MessageKeys, useI18n } from "@/i18n";
 import { apiJson, errorMessage } from "@/lib/api";
 import { notifyEventsChanged } from "@/lib/events";
+import { describeEvent, personLabel } from "@/lib/event-text";
 import { formatDateTime, timeAgo } from "@/lib/format";
 import { EVENT_STATUS, EVENT_TYPE, confidenceLabel } from "@/lib/labels";
 import type { Violation, ViolationStatus, ViolationType } from "@/lib/types";
@@ -175,11 +176,35 @@ export function ReviewQueue() {
       >
         {open && (
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_260px]">
-            <EvidenceImage
-              url={open.snapshot_url}
-              alt={t(`review.evidenceAlt.${open.type}`, { id: String(open.id) })}
-              className="aspect-video w-full rounded-lg object-contain"
-            />
+            <div className="flex min-w-0 flex-col gap-4">
+              <EvidenceImage
+                url={open.snapshot_url}
+                alt={t(`review.evidenceAlt.${open.type}`, { id: String(open.id) })}
+                className="aspect-video w-full rounded-lg object-contain"
+              />
+              {open.facts && open.facts.people.length > 0 && (
+                <section aria-labelledby="event-people">
+                  <h3 id="event-people" className="mb-2 text-sm font-medium">
+                    {t("review.detail.people")}
+                  </h3>
+                  <ul className="flex flex-wrap gap-3">
+                    {open.facts.people.map((person) => {
+                      const label = personLabel(person, t);
+                      return (
+                        <li key={`${person.role}-${person.track}`} className="flex w-32 flex-col gap-1.5">
+                          <EvidenceImage
+                            url={person.crop_url}
+                            alt={t("review.event.cropAlt", { person: label })}
+                            className="aspect-[3/4] w-full rounded-lg object-contain"
+                          />
+                          <span className="text-xs text-muted-foreground">{label}</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              )}
+            </div>
             <dl className="divide-y divide-border">
               <DetailRow label={t("review.detail.status")}>
                 <Badge tone={EVENT_STATUS[open.status].tone}>{t(EVENT_STATUS[open.status].label)}</Badge>
@@ -194,7 +219,7 @@ export function ReviewQueue() {
               )}
               <div className="py-2 text-sm">
                 <dt className="text-muted-foreground">{t("review.detail.details")}</dt>
-                <dd className="mt-1">{open.details ?? t("review.detail.noDetails")}</dd>
+                <dd className="mt-1">{describeEvent(open, t) ?? t("review.detail.noDetails")}</dd>
               </div>
             </dl>
           </div>
@@ -274,7 +299,7 @@ function EventCard({
       </button>
 
       <div className="flex flex-1 flex-col gap-3 p-4">
-        <p className="line-clamp-2 min-h-10 text-sm">{event.details ?? t("review.detail.noDetails")}</p>
+        <p className="line-clamp-2 min-h-10 text-sm">{describeEvent(event, t) ?? t("review.detail.noDetails")}</p>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1.5">
             <Camera className="size-3.5" aria-hidden="true" />

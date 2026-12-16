@@ -6,6 +6,24 @@ Each `0.N.0` release corresponds to roadmap module *N* (see [`docs/roadmap.md`](
 
 ## [Unreleased]
 
+## [0.13.0] — 2026-12-16 · Module 13: Zones and site calibration
+
+Each camera now checks only the part of its picture that matters, with its own rules and calibration, and every event shows a close-up of each person involved.
+
+### Added
+
+- **Zones** (`app/cv/zones.py`). Administrators draw up to 12 **watch** and **ignore** zones on a camera's current picture (Live monitoring → **Zones**). With watch zones, only people standing inside one are checked; people standing in an ignore zone (a public road, a reception desk, a poster) never are. A person stands where their feet are. People outside are drawn as "Not watched" and never sent to the recogniser. `GET /api/v1/cameras/{id}/snapshot` serves the picture zones are drawn on.
+- **Rules and calibration per camera** (migration `0007`): gender mixing and uniform switches, the mixing distance (new cameras take `UNISHIELD_MIXING_DISTANCE_M`), and a **distance correction** computed from a measured reference distance. These, the field of view and the zones are applied to the running camera without a restart; a rule switched off in `.env` stays off everywhere.
+- **Walking together.** A mixing pair whose two people both moved the same way while close is recognised as walking together, and the event says so.
+- **Close-ups of both people.** Every event saves a close-up of each person involved next to its snapshot, cut from the full-resolution frame. The review queue shows them under the snapshot, labelled with the track numbers seen on the live video.
+- **Event facts** (`violations.facts`): the rule, distance, duration, walking together and the people involved, stored as data. The dashboard and review queue describe events from them in English or Urdu; older events keep their stored sentence.
+- The monitoring page shows the selected camera's rules and watched area, and the overlay legend explains zone outlines. The access log records rule changes and the number of zones.
+- A calibration guide in the [deployment guide](docs/deployment.md#calibrating-each-camera).
+
+### Changed
+
+- Changing a camera's field of view no longer restarts it.
+
 ## [0.12.0] — 2026-12-16 · Module 12: Camera management
 
 UniShield now watches any number of cameras. Administrators add webcams, network cameras and video files on the monitoring page, and each one runs on its own without restarting the server.
@@ -445,7 +463,8 @@ End to end, the live pipeline on that laptop runs at the camera's full 30 frames
 - Obsolete scripts: a broken seed script, an ad-hoc migration, scratch test scripts and an empty `test.db`.
 - Orphaned bytecode from deleted classifiers and unused `create-next-app` assets.
 
-[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.10.0...v0.11.0
