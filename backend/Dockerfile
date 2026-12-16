@@ -34,8 +34,10 @@ FROM base AS weights
 WORKDIR /w
 COPY scripts/download_models.py scripts/
 # Downloads from pinned locations and verifies every SHA-256 checksum. The image is
-# for CPUs, so the FP16 (GPU) encoder is left out.
-RUN python scripts/download_models.py general custom --dest /w/models
+# for CPUs, so the FP16 (GPU) image encoder is left out. The text encoder lets
+# administrators describe the uniform in their own words on the Detection rules page;
+# it is only loaded into memory when a new wording is used.
+RUN python scripts/download_models.py general text custom --dest /w/models
 
 # ---------------------------------------------------------------- runtime
 FROM base AS runtime

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -14,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.cv.manager import CameraConfig, CameraManager
+from app.cv.policy import PolicyConfig
 from app.main import create_app
 from app.models import AuditEvent, Camera, Role
 from app.models.audit import AuditAction
@@ -525,17 +527,21 @@ def test_bootstrap_skips_an_empty_source(db: Session, settings: Settings) -> Non
 DOOR = {"name": "Door", "kind": "watch", "points": [[0.1, 0.4], [0.9, 0.4], [0.9, 1], [0.1, 1]]}
 
 
-def test_live_settings_respect_the_server_wide_switches(settings: Settings) -> None:
+def test_live_settings_respect_the_site_policy(settings: Settings) -> None:
     camera = config(mixing_distance_m=3.0, distance_scale=0.8)
-    assert camera.live_settings(settings) == {
+    policy = PolicyConfig.from_settings(settings)
+    assert camera.live_settings(policy) == {
         "camera_hfov_deg": 70.0,
         "mixing_enabled": True,
         "uniform_enabled": True,
         "mixing_distance_m": 3.0,
+        "mixing_min_seconds": settings.mixing_min_seconds,
+        "uniform_threshold": settings.uniform_threshold,
+        "uniform_description": "white shirt with black or grey trousers",
         "distance_scale": 0.8,
         "zones": (),
     }
-    off = settings.model_copy(update={"mixing_enabled": False, "uniform_enabled": False})
+    off = replace(policy, mixing_enabled=False, uniform_enabled=False)
     live = camera.live_settings(off)
     assert (live["mixing_enabled"], live["uniform_enabled"]) == (False, False)
 
@@ -551,7 +557,7 @@ def test_manager_updates_rules_without_a_restart(settings: Settings) -> None:
     assert not calibrated.restart_needed(config())
     manager.apply(calibrated)
     assert len(factory.built) == 1 and not pipeline.stopped
-    assert pipeline.configured[-1] == calibrated.live_settings(settings)
+    assert pipeline.configured[-1] == calibrated.live_settings(manager.policy)
 
     manager.apply(calibrated)  # unchanged: nothing to do
     assert len(pipeline.configured) == 2

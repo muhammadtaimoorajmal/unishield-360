@@ -170,6 +170,26 @@ def camera_insert(**values: str) -> str:
     return "INSERT INTO cameras ({}) VALUES ({})".format(", ".join(row), ", ".join(row.values()))
 
 
+POLICY_ROW = {
+    "id": "1",
+    "uniform_enabled": "1",
+    "uniform_top": "'white shirt'",
+    "uniform_bottoms": "'[\"black trousers\"]'",
+    "uniform_threshold": "0.01",
+    "mixing_enabled": "1",
+    "mixing_min_seconds": "1",
+    "updated_at": "'2026-01-01'",
+}
+
+
+def policy_insert(**values: str) -> str:
+    """An INSERT of a valid site policy row, with some columns replaced (SQL literals)."""
+    row = {**POLICY_ROW, **values}
+    return "INSERT INTO site_policies ({}) VALUES ({})".format(
+        ", ".join(row), ", ".join(row.values())
+    )
+
+
 # --------------------------------------------------------------------------- fresh
 def test_fresh_database_matches_models(migrated_engine: Engine) -> None:
     assert current_revision(migrated_engine) == head_revision()
@@ -276,6 +296,13 @@ def test_new_database_file_is_not_backed_up(tmp_path: Path) -> None:
 
 
 # --------------------------------------------------------------------------- constraints
+def test_valid_policy_row_is_accepted_once(migrated_engine: Engine) -> None:
+    with migrated_engine.begin() as connection:
+        connection.execute(text(policy_insert()))
+    with pytest.raises(IntegrityError), migrated_engine.begin() as connection:
+        connection.execute(text(policy_insert()))
+
+
 def test_valid_camera_row_is_accepted(migrated_engine: Engine) -> None:
     """The invalid-row cases below differ from this row in one column only."""
     with migrated_engine.begin() as connection:
@@ -322,6 +349,10 @@ def test_cameras_registered_before_site_calibration_get_default_rules(
         camera_insert(key="''"),
         camera_insert(mixing_distance_m="0.1"),
         camera_insert(distance_scale="9"),
+        policy_insert(id="2"),
+        policy_insert(uniform_threshold="0.5"),
+        policy_insert(mixing_min_seconds="61"),
+        policy_insert(uniform_top="'x'"),
         "INSERT INTO audit_events (action, created_at) VALUES ('camera_exploded', '2026-01-01')",
     ],
     ids=[
@@ -335,6 +366,10 @@ def test_cameras_registered_before_site_calibration_get_default_rules(
         "camera-key",
         "camera-mixing-distance",
         "camera-scale",
+        "policy-second-row",
+        "policy-threshold",
+        "policy-min-seconds",
+        "policy-top",
         "audit-action",
     ],
 )

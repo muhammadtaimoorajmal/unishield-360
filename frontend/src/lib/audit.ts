@@ -20,6 +20,7 @@ export const AUDIT_ACTIONS: Record<AuditAction, { label: MessageKeys; tone: Badg
   camera_created: { label: "users.audit.action.camera_created", tone: "success" },
   camera_updated: { label: "users.audit.action.camera_updated", tone: "info" },
   camera_deleted: { label: "users.audit.action.camera_deleted", tone: "danger" },
+  policy_updated: { label: "users.audit.action.policy_updated", tone: "warning" },
 };
 
 const FIELD_LABELS: Record<string, MessageKeys> = {
@@ -45,6 +46,10 @@ const FIELD_LABELS: Record<string, MessageKeys> = {
   mixing_distance_m: "users.audit.field.mixing_distance_m",
   distance_scale: "users.audit.field.distance_scale",
   zones: "users.audit.field.zones",
+  uniform_top: "users.audit.field.uniform_top",
+  uniform_bottoms: "users.audit.field.uniform_bottoms",
+  uniform_threshold: "users.audit.field.uniform_threshold",
+  mixing_min_seconds: "users.audit.field.mixing_min_seconds",
 };
 
 /**
@@ -65,6 +70,7 @@ function formatValue(field: string, value: unknown, t: Translate): string {
     return t(`monitoring.kind.${value}`);
   }
   if (typeof value === "boolean") return value ? t("common.state.yes") : t("common.state.no");
+  if (Array.isArray(value)) return isolate(value.map(String).join(", "));
   return isolate(String(value));
 }
 
@@ -75,7 +81,8 @@ function formatValue(field: string, value: unknown, t: Translate): string {
 export function describeDetails(event: AuditEvent, t: Translate = tNow): string[] {
   const details = event.details ?? {};
   const lines: string[] = [];
-  // Camera edits list their changes under "changes"; account events list them at the top.
+  // Camera and policy edits list their changes under "changes"; account events list
+  // them at the top.
   const nested = details.changes;
   const entries = Object.entries(details).filter(([key]) => key !== "changes");
   if (nested && typeof nested === "object" && !Array.isArray(nested)) {

@@ -17,6 +17,7 @@ export const ROUTE_ROLES: Record<string, readonly Role[]> = {
   "/attendance": STAFF,
   "/students": STAFF,
   "/admin": ADMIN,
+  "/policy": ADMIN,
 };
 
 /** Message key of a role's name, e.g. `t(roleLabel("admin"))`. */

@@ -6,6 +6,34 @@ Each `0.N.0` release corresponds to roadmap module *N* (see [`docs/roadmap.md`](
 
 ## [Unreleased]
 
+## [0.14.0] — 2026-12-16 · Module 14: Detection rules in the web app
+
+Administrators now set the rules every camera applies from the web app, describe the men's uniform in their own words, and see how a wording judges the people on a camera before saving it.
+
+### Added
+
+- **Detection rules page** (`/policy`, owners and administrators; *Administration → Detection rules*). Gender mixing and uniform switched on or off for every camera, the seconds a man and a woman must stay close before an event, the uniform's shirt and up to six allowed trousers in plain English, and how strictly it is judged: **relaxed**, **balanced** (the calibrated default) or **strict**. Unsaved changes are held in a sticky bar with Save and Discard, and the built-in uniform can be restored in one click. English and Urdu.
+- **Try it on a camera.** Before saving, the page judges the people in a running camera's newest picture with the wording being edited and marks each one on the clean picture: in uniform, not in uniform, too far or cut off, woman or unsure, with the match margin against the threshold. It uses one look per person and touches nothing live (`POST /api/v1/policy/preview`).
+- **Live, audited changes** (`GET`/`PATCH /api/v1/policy`, migration `0008`, table `site_policies`). A saved change reaches every running camera within a frame, without a restart. A new wording is encoded before it is saved, so a wording the server cannot use is refused with a clear message and recognition never stops; uniform looks taken under the old wording are discarded while gender decisions are kept. Every change is recorded in the access log as *Detection rules changed*, with each rule before and after.
+- The monitoring page's *Active policies* card shows the uniform as it is described now, the minimum time together, and rules switched off for the whole site, with an *Edit rules* link for administrators.
+
+### Changed
+
+- **The `UNISHIELD_UNIFORM_*` and `UNISHIELD_MIXING_*` settings only seed the rules on first start**; afterwards the stored rules apply (`UNISHIELD_MIXING_DISTANCE_M` stays the default distance of new cameras).
+- **The SigLIP text encoder is loaded on first use**, not at start-up, so it holds no memory until a new wording is used. It is now part of the default model download and of the Docker image, so any wording works out of the box.
+- The rule switch used in the camera editor is a shared `Toggle` component.
+
+### Fixed
+
+- When a camera's frames needed neither resizing nor mirroring (a 640×480 source that is not mirrored), overlays were drawn on the camera frame itself, so evidence close-ups and the zone picture could contain labels. Overlays now always go on a copy.
+- `python -m app.db create-owner` and `create-admin` accepted email addresses on reserved domains (such as `example.test`) that the sign-in form refuses, creating accounts nobody could sign in to. They now apply the same check.
+- `backend/README.md` listed the uniform threshold default as 0.02; it is 0.01. The access-log documentation now lists the camera actions too.
+
+### Documentation
+
+- The README opens with an animated banner and shows the pipeline as an animated illustration (self-contained SVGs with synthetic figures and a reduced-motion fallback).
+- New *Detection rules* sections in the backend README and the deployment guide; *Changing the uniform* in the models guide rewritten for the web app; database, architecture, authentication and roadmap updated.
+
 ## [0.13.0] — 2026-12-16 · Module 13: Zones and site calibration
 
 Each camera now checks only the part of its picture that matters, with its own rules and calibration, and every event shows a close-up of each person involved.
@@ -463,7 +491,8 @@ End to end, the live pipeline on that laptop runs at the camera's full 30 frames
 - Obsolete scripts: a broken seed script, an ad-hoc migration, scratch test scripts and an empty `test.db`.
 - Orphaned bytecode from deleted classifiers and unused `create-next-app` assets.
 
-[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/muhammadtaimoorajmal/unishield-360/compare/v0.11.0...v0.11.1

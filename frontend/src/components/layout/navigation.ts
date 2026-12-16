@@ -5,6 +5,7 @@ import {
   LayoutDashboard,
   type LucideIcon,
   ShieldExclamationPoint,
+  SlidersHorizontal,
   UserCog,
   Users,
 } from "lucide-react";
@@ -53,7 +54,10 @@ export const NAV_SECTIONS: readonly NavSection[] = [
   },
   {
     title: "shell.nav.administration",
-    items: [{ href: "/admin", label: "shell.nav.usersAccess", icon: Users, roles: ADMIN }],
+    items: [
+      { href: "/admin", label: "shell.nav.usersAccess", icon: Users, roles: ADMIN },
+      { href: "/policy", label: "shell.nav.detectionRules", icon: SlidersHorizontal, roles: ADMIN },
+    ],
   },
 ];
 

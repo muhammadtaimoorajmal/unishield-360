@@ -239,9 +239,14 @@ class PromptBank:
         self,
         embeddings: dict[str, np.ndarray] | None = None,
         encoder: TextEncoder | None = None,
+        encoder_files: tuple[Path, Path] | None = None,
     ) -> None:
         self._embeddings = dict(embeddings or {})
         self._encoder = encoder
+        #: Model and tokenizer of a text encoder that is loaded on first use, so the
+        #: server never holds it in memory unless a new wording is asked for.
+        self._encoder_files = encoder_files
+        self._encoder_lock = threading.Lock()
 
     @classmethod
     def load(cls, path: Path = PROMPT_BANK_PATH, models_dir: Path | None = None) -> PromptBank:
@@ -250,29 +255,42 @@ class PromptBank:
             with np.load(path, allow_pickle=False) as data:
                 for text, vector in zip(data["texts"], data["embeddings"], strict=True):
                     embeddings[str(text)] = vector.astype(np.float32)
-        encoder = None
+        files = None
         if models_dir is not None:
             text_model, tokenizer = models_dir / SIGLIP_TEXT, models_dir / SIGLIP_TOKENIZER
             if text_model.exists() and tokenizer.exists():
-                encoder = TextEncoder(text_model, tokenizer)
-        return cls(embeddings, encoder)
+                files = (text_model, tokenizer)
+        return cls(embeddings, encoder_files=files)
 
     @property
     def can_encode(self) -> bool:
-        return self._encoder is not None
+        return self._encoder is not None or self._encoder_files is not None
+
+    def _get_encoder(self) -> TextEncoder | None:
+        if self._encoder is None and self._encoder_files is not None:
+            with self._encoder_lock:
+                if self._encoder is None:
+                    logger.info("Loading the SigLIP text encoder for a new uniform wording")
+                    self._encoder = TextEncoder(*self._encoder_files)
+        return self._encoder
+
+    def has(self, text: str) -> bool:
+        """Whether an embedding of ``text`` is at hand (no encoding needed)."""
+        return canonical_prompt(text) in self._embeddings
 
     def embed(self, texts: Sequence[str]) -> np.ndarray:
         keys = [canonical_prompt(t) for t in texts]
         missing = [k for k in dict.fromkeys(keys) if k not in self._embeddings]
         if missing:
-            if self._encoder is None:
+            encoder = self._get_encoder()
+            if encoder is None:
                 raise RecognitionError(
                     "no text embedding for: "
                     + "; ".join(missing)
                     + f". Download the text encoder ({DOWNLOAD_HINT} text) to use "
                     "descriptions other than the built-in ones."
                 )
-            for key, vector in zip(missing, self._encoder.encode(missing), strict=True):
+            for key, vector in zip(missing, encoder.encode(missing), strict=True):
                 self._embeddings[key] = vector
         return np.stack([self._embeddings[k] for k in keys])
 
@@ -394,6 +412,15 @@ def margin(embedding: np.ndarray, positives: np.ndarray, negatives: np.ndarray) 
     return float((positives @ embedding).max() - (negatives @ embedding).max())
 
 
+@dataclass(frozen=True)
+class UniformPrompts:
+    """Text embeddings of one uniform description: (uniform, alternatives) per view."""
+
+    outfit: tuple[np.ndarray, np.ndarray]
+    top: tuple[np.ndarray, np.ndarray]
+    bottom: tuple[np.ndarray, np.ndarray]
+
+
 @dataclass
 class AttributeRecognizer:
     """Zero-shot gender and uniform recognition with SigLIP."""
@@ -405,14 +432,30 @@ class AttributeRecognizer:
     crop_ms: float = 0.0
 
     def __post_init__(self) -> None:
-        p = self.policy
         self._gender = self.bank.embed(GENDER_PROMPTS)
-        self._outfit = (
-            self.bank.embed(p.outfit_prompts),
-            self.bank.embed(p.outfit_alternative_prompts),
+        self._uniform = self.prompts_for(self.policy)
+
+    def prompts_for(self, policy: UniformPolicy) -> UniformPrompts:
+        """The embeddings of ``policy``'s wording. Raises :class:`RecognitionError` when
+        the wording is new and the text encoder is not installed."""
+        bank = self.bank
+        return UniformPrompts(
+            outfit=(
+                bank.embed(policy.outfit_prompts),
+                bank.embed(policy.outfit_alternative_prompts),
+            ),
+            top=(bank.embed(policy.top_prompts), bank.embed(policy.top_alternatives)),
+            bottom=(bank.embed(policy.bottoms), bank.embed(policy.bottom_alternatives)),
         )
-        self._top = (self.bank.embed(p.top_prompts), self.bank.embed(p.top_alternatives))
-        self._bottom = (self.bank.embed(p.bottoms), self.bank.embed(p.bottom_alternatives))
+
+    def set_policy(self, policy: UniformPolicy) -> None:
+        """Judge the uniform by a new description from the next look on.
+
+        The embeddings are computed first, so a wording that cannot be encoded leaves
+        the current one in place; the swap itself is a single assignment.
+        """
+        prompts = self.prompts_for(policy)
+        self._uniform, self.policy = prompts, policy
 
     @property
     def label(self) -> str:
@@ -425,14 +468,17 @@ class AttributeRecognizer:
         self.crop_ms = elapsed if self.crop_ms == 0 else 0.8 * self.crop_ms + 0.2 * elapsed
         return normalise(vector.astype(np.float32))
 
-    def observe(self, crops: PersonCrops) -> Observation:
+    def observe(self, crops: PersonCrops, prompts: UniformPrompts | None = None) -> Observation:
+        """One look at a person; ``prompts`` judges the uniform by another description
+        (a preview) instead of the current one."""
+        uniform = prompts or self._uniform
         whole = self._embed(crops.whole)
         male = float(self._gender[0] @ whole - self._gender[1] @ whole)
-        margins = [margin(whole, *self._outfit)]
+        margins = [margin(whole, *uniform.outfit)]
         if crops.upper is not None:
-            margins.append(margin(self._embed(crops.upper), *self._top))
+            margins.append(margin(self._embed(crops.upper), *uniform.top))
         if crops.lower is not None:
-            margins.append(margin(self._embed(crops.lower), *self._bottom))
+            margins.append(margin(self._embed(crops.lower), *uniform.bottom))
         return Observation(male, float(np.mean(margins)), len(margins))
 
 

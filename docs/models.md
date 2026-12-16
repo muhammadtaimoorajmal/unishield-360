@@ -56,7 +56,7 @@ Only people standing inside a camera's watch zones, and outside its ignore zones
 The models are not stored in the repository. Download them once from the repository root:
 
 ```bash
-python scripts/download_models.py              # general + gpu bundles (about 300 MB)
+python scripts/download_models.py              # general + gpu + text bundles (about 530 MB)
 python scripts/download_models.py --list       # every file, its bundle and licence
 ```
 
@@ -65,11 +65,11 @@ python scripts/download_models.py --list       # every file, its bundle and lice
 | `general` | YOLOX nano and tiny, SigLIP image encoder (INT8, for CPUs) | 118 MB | Always |
 | `gpu` | SigLIP image encoder (FP16, for Intel GPUs and NPUs through OpenVINO) | 186 MB | Machines with Intel graphics |
 | `accurate` | YOLOX-s, better for people far from the camera | 36 MB | Wide outdoor views with a GPU |
-| `text` | SigLIP text encoder and tokeniser | 223 MB | Only to describe a different uniform |
+| `text` | SigLIP text encoder and tokeniser, loaded only when a new uniform wording is used | 223 MB | To describe the uniform in your own words (installed by default) |
 | `custom` | The custom YOLOv8n policy-class detector | 12 MB | Only with `UNISHIELD_DETECTOR=custom` |
 | `custom-training` | PyTorch checkpoints of the custom detector | 13 MB | Only to retrain it |
 
-Every file is checked against a SHA-256 checksum, and a failed download leaves nothing behind. Files go to `models/` in the repository (or `--dest DIR`, matched by `UNISHIELD_MODELS_DIR`). The Docker image already contains the `general` and `custom` bundles.
+Every file is checked against a SHA-256 checksum, and a failed download leaves nothing behind. Files go to `models/` in the repository (or `--dest DIR`, matched by `UNISHIELD_MODELS_DIR`). The Docker image already contains the `general`, `text` and `custom` bundles.
 
 If a model file is missing, the API still starts. `/health/ready` names the missing files, and the start-up log says which command downloads them.
 
@@ -142,7 +142,15 @@ The custom YOLOv8n detector shipped with earlier versions scored **0 of 31** on 
 
 ## Changing the uniform
 
-The uniform is written in words, so no retraining is needed:
+The uniform is written in words, so no retraining is needed. Administrators change it on the **Detection rules** page of the web app (`/policy`), or through `PATCH /api/v1/policy`:
+
+- **Shirt** and **Trousers allowed**: plain English words, for example `white shirt` with `black trousers` and `grey trousers` (up to six trouser descriptions; any one of them counts).
+- **Strictness**: *relaxed* flags only men whose clothing is clearly different, *balanced* is the calibrated default, *strict* also flags men whose clothing is only close to the uniform. Behind them are uniform margins of −0.01, +0.01 and +0.03; a man whose average margin is below the threshold is flagged. Balanced gave the fewest errors on labelled campus footage (see [Accuracy](#accuracy)).
+- **Try it on a camera**: before saving, the page judges the people a running camera sees right now with the wording being edited, and shows each man's verdict and margin on the picture. It is one look per person; live decisions combine several looks.
+
+A saved change reaches every running camera within a frame, without a restart: uniform looks taken under the old wording are discarded (gender decisions are kept), and the change is recorded in the access log. Each camera can still switch the uniform rule off for itself.
+
+The `UNISHIELD_UNIFORM_*` settings only seed the rules on first start:
 
 ```bash
 UNISHIELD_UNIFORM_TOP=white shirt
@@ -150,15 +158,13 @@ UNISHIELD_UNIFORM_BOTTOMS=black trousers,grey trousers,dark grey trousers
 UNISHIELD_UNIFORM_THRESHOLD=0.01
 ```
 
-The built-in descriptions are ready to use: their embeddings ship with UniShield (`app/cv/data/prompt_bank.npz`). For a different uniform (for example `light blue shirt` with `navy trousers`), install the text encoder once:
+The built-in descriptions are ready to use: their embeddings ship with UniShield (`app/cv/data/prompt_bank.npz`), and removing trousers from the list needs nothing else. New words (for example `light blue shirt` with `navy trousers`) need the text encoder, which the default download and the Docker image include:
 
 ```bash
 python scripts/download_models.py text
 ```
 
-UniShield then encodes the new descriptions at start-up. Without the text encoder, a description that is not built in stops recognition, and the log says which command to run.
-
-The threshold sets how strict the check is: a man whose average uniform score is below it is flagged. The default, 0.01, gave the fewest errors on labelled campus footage (see [Accuracy](#accuracy)). Raise it to flag borderline cases, lower it to flag only clear ones. Always check a change with the scenario runner.
+It is loaded into memory only when a new wording is first used, and encoding takes a fraction of a second. Without it, the page says so and refuses new words before saving, so recognition never stops. Always check a change with the preview and, for a lasting change, with the scenario runner.
 
 The uniform is compared not only with general outfits (t-shirts, jackets, jeans) but also with local dress that can look like it in a photo, such as a white shalwar kameez or a long kurta, so that these are not mistaken for a shirt and trousers.
 

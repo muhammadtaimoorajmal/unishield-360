@@ -5,7 +5,7 @@ import type { EventPerson, Violation } from "@/lib/types";
 const oneDecimal = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
 
 /** "#12" as an isolated left-to-right run, so it reads "#12" inside Urdu text too. */
-function trackNumber(track: number): string {
+export function trackNumber(track: number): string {
   return `\u2066#${formatNumber(track)}\u2069`;
 }
 

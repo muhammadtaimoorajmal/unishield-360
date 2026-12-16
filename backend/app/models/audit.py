@@ -27,6 +27,7 @@ class AuditAction(StrEnum):
     CAMERA_CREATED = "camera_created"
     CAMERA_UPDATED = "camera_updated"
     CAMERA_DELETED = "camera_deleted"
+    POLICY_UPDATED = "policy_updated"
 
 
 class AuditEvent(Base):

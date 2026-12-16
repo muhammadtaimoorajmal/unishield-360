@@ -18,6 +18,7 @@ erDiagram
     users |o--o{ audit_events : "acts / is affected"
     users |o--o{ violations : reviews
     cameras ||..o{ violations : "raises (by key)"
+    users |o--o| site_policies : "last changed"
 
     users {
         int id PK
@@ -115,6 +116,18 @@ erDiagram
         datetime created_at "UTC"
         datetime updated_at "UTC"
     }
+    site_policies {
+        int id PK "always 1"
+        bool uniform_enabled
+        string uniform_top "the uniform in words"
+        json uniform_bottoms "allowed trousers"
+        float uniform_threshold "-0.2..0.2"
+        bool mixing_enabled
+        float mixing_min_seconds "0..60"
+        datetime updated_at "UTC"
+        int updated_by_id FK "SET NULL"
+        string updated_by_name "kept after deletion"
+    }
     audit_events {
         int id PK
         datetime created_at "UTC, indexed"
@@ -141,6 +154,7 @@ erDiagram
 | Hours are non-negative; a semester is 1–52 weeks; absences ≥ 0; confidence in [0, 1] | `CHECK` constraints |
 | No orphaned rows | Foreign keys with `ON DELETE CASCADE`. Deleting a course removes its enrollments, sessions and attendance; deleting a user removes their enrollments and attendance |
 | Deleting an instructor keeps their sessions | `class_sessions.instructor_id` uses `ON DELETE SET NULL` |
+| There is one set of detection rules | `site_policies` accepts only the row with `id = 1`; threshold and minimum time are range-checked |
 | The access history outlives the accounts it mentions | `audit_events.actor_id` and `target_id` use `ON DELETE SET NULL`; the names are copied into the event |
 
 SQLite ignores foreign keys unless asked, so every connection enables `PRAGMA foreign_keys=ON`. File databases also use write-ahead logging (`journal_mode=WAL`) and a 5-second busy timeout, so the API and the video-pipeline thread can read and write at the same time.
@@ -164,6 +178,7 @@ All timestamps are stored as UTC (naive `TIMESTAMP` columns, one convention on e
 | `0005` user language | `users.locale` (`en` or `ur`, default `en`): the interface language each account uses on every device |
 | `0006` cameras | The `cameras` table (the camera registry) and the camera audit actions |
 | `0007` site calibration | Per-camera rules, mixing distance, distance correction and zones on `cameras` (existing cameras get the defaults), and `violations.facts` |
+| `0008` site policy | The `site_policies` table (the detection rules edited in the web app, filled from the settings on first start) and the `policy_updated` audit action |
 
 ### Applying migrations
 

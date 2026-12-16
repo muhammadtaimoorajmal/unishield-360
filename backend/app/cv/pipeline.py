@@ -41,8 +41,10 @@ from app.cv.detector import Detection
 from app.cv.evidence import EvidenceBook
 from app.cv.proximity import CameraModel, GenderMixingAnalyzer
 from app.cv.recognition import (
+    UNIFORM_VIEWS,
     AttributeRecognizer,
     Observation,
+    PersonCrops,
     RecognitionJob,
     RecognitionWorker,
     person_crops,
@@ -122,6 +124,32 @@ class PipelineStatus:
     recognition_ms: float = 0.0
     #: People tracked in the latest frame.
     people: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class PreviewPerson:
+    """How one person in a preview picture is judged."""
+
+    track: int
+    #: Box in the preview picture, as shares of its width and height (x1, y1, x2, y2).
+    box: tuple[float, float, float, float]
+    #: ``man``, ``woman`` or ``unsure`` (from this one look).
+    gender: str
+    #: ``uniform``, ``no_uniform``, ``not_judged`` (too far away or cut off by the
+    #: frame's edge) or ``None`` for anyone who does not look like a man.
+    uniform: str | None
+    #: Uniform minus the best alternative: how clearly the clothing matches.
+    margin: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class Preview:
+    """The camera's newest picture, judged by a uniform description not yet saved."""
+
+    jpeg: bytes
+    width: int
+    height: int
+    people: tuple[PreviewPerson, ...]
 
 
 def _smooth(current: float, sample: float) -> float:
@@ -324,6 +352,15 @@ class VideoPipeline:
         self.worker = RecognitionWorker(recognizer) if recognizer is not None else None
 
         self._cooldowns: dict[str, float] = {}
+        # Set when the uniform is described differently: uniform looks taken before
+        # the processing thread picks it up (``_uniform_since``) no longer count.
+        self._uniform_reset = False
+        self._uniform_since = float("-inf")
+        # Newest analysed frame (full resolution) and the watched people in it, for
+        # previews: (original frame, scale to it, picture size, [(track, box)]).
+        self._last_look: (
+            tuple[np.ndarray, float, tuple[int, int], list[tuple[int, tuple[int, ...]]]] | None
+        ) = None
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
         self._capture: cv2.VideoCapture | None = None
@@ -396,12 +433,25 @@ class VideoPipeline:
         distance_scale: float | None = None,
         zones: Iterable[Any] | None = None,
         camera_hfov_deg: float | None = None,
+        mixing_min_seconds: float | None = None,
+        uniform_threshold: float | None = None,
+        uniform_description: str | None = None,
+        reset_uniform: bool = False,
     ) -> None:
         """Change the camera's rules and zones while it runs (no restart, no lost tracks).
 
         Each value is swapped in one assignment, which the processing thread picks up
-        on its next frame.
+        on its next frame. ``reset_uniform`` discards the uniform looks taken so far
+        (the uniform is now described in other words); gender decisions are kept.
         """
+        if mixing_min_seconds is not None:
+            self.mixing.min_seconds = mixing_min_seconds
+        if uniform_threshold is not None:
+            self.evidence.uniform_threshold = uniform_threshold
+        if uniform_description is not None:
+            self.uniform_description = uniform_description
+        if reset_uniform:
+            self._uniform_reset = True
         if zones is not None:
             self.zones = ZoneMap(zones)
         if camera_hfov_deg is not None:
@@ -492,6 +542,57 @@ class VideoPipeline:
             ".jpg", fit_frame(frame, self.frame_size), [cv2.IMWRITE_JPEG_QUALITY, 90]
         )
         return buffer.tobytes() if ok else None
+
+    def preview(
+        self,
+        observe: Callable[[PersonCrops], Observation],
+        uniform_threshold: float,
+        gender_margin: float = 0.015,
+    ) -> Preview | None:
+        """Judge the people in the newest analysed frame with ``observe`` (a recogniser
+        using a uniform description not yet saved). One look per person, so it shows
+        what the description does rather than a final decision. ``None`` before the
+        first analysed frame."""
+        look = self._last_look
+        if look is None:
+            return None
+        original, scale, (w, h), people = look
+        picture = fit_frame(original, self.frame_size)
+        ok, buffer = cv2.imencode(".jpg", picture, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        if not ok:
+            return None
+        judged: list[PreviewPerson] = []
+        for track_id, box in people:
+            crops = person_crops(original, [v * scale for v in box], with_parts=True)
+            if crops is None:
+                continue
+            observation = observe(crops)
+            if observation.male_margin >= gender_margin:
+                gender = "man"
+            elif observation.male_margin <= -gender_margin:
+                gender = "woman"
+            else:
+                gender = "unsure"
+            uniform: str | None = None
+            margin = None
+            if gender == "man":
+                if observation.views >= UNIFORM_VIEWS and observation.uniform_margin is not None:
+                    margin = round(observation.uniform_margin, 4)
+                    uniform = "uniform" if margin >= uniform_threshold else "no_uniform"
+                else:
+                    uniform = "not_judged"
+            x1, y1, x2, y2 = box
+            judged.append(
+                PreviewPerson(
+                    track=track_id,
+                    box=(round(x1 / w, 4), round(y1 / h, 4), round(x2 / w, 4), round(y2 / h, 4)),
+                    gender=gender,
+                    uniform=uniform,
+                    margin=margin,
+                )
+            )
+        height, width = picture.shape[:2]
+        return Preview(buffer.tobytes(), width, height, tuple(judged))
 
     # ------------------------------------------------------------------ capture
     def _open_capture(self) -> bool:
@@ -690,6 +791,8 @@ class VideoPipeline:
         if asynchronous:
             assert self.worker is not None
             for track_id, observation, at in self.worker.drain():
+                if at < self._uniform_since:  # judged by the previous uniform wording
+                    observation = Observation(observation.male_margin)
                 self.evidence.add(track_id, observation, at)
 
         wanted: list[tuple[float, int, dict[str, Any]]] = []
@@ -743,8 +846,14 @@ class VideoPipeline:
         time when evaluating recordings), used for durations and cooldowns.
         """
         now = time.monotonic() if now is None else now
+        if self._uniform_reset:
+            self._uniform_reset = False
+            self._uniform_since = now
+            self.evidence.reset_uniform()
         original = cv2.flip(frame, 1) if self.mirror else frame
         frame = fit_frame(original, self.frame_size)
+        if frame is original:  # overlays go on a copy: close-ups and previews stay clean
+            frame = original.copy()
         h, w = frame.shape[:2]
         scale = original.shape[1] / w
 
@@ -844,6 +953,7 @@ class VideoPipeline:
                     )
                 )
         self._status.people = len(people)
+        self._last_look = (original, scale, (w, h), [(p["track_id"], p["box"]) for p in people])
 
         # Snapshots are taken after all overlays are drawn.
         for event in events:

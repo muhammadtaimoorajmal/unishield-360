@@ -655,7 +655,7 @@ def test_backend_catalogue_matches_the_download_script() -> None:
     assert catalog.PERSON_MODELS["yolox-tiny"].path in general
     assert catalog.SIGLIP_VISION_INT8 in general and catalog.SIGLIP_TEXT not in general
     assert catalog.SIGLIP_VISION_FP16 not in general  # GPU bundle: not in CPU images
-    assert script.DEFAULT_BUNDLES == ("general", "gpu")
+    assert script.DEFAULT_BUNDLES == ("general", "gpu", "text")
     with pytest.raises(SystemExit):
         script.select(["nonsense"])
 

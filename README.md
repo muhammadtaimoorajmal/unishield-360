@@ -38,7 +38,7 @@ Campus compliance, monitoring and attendance intelligence.<br/>
 ---
 
 > [!NOTE]
-> **Pre-release, version 0.13.** The platform core (accounts and roles, access governance, English and Urdu, the review queue, attendance and eligibility, containerised deployment), live gender-mixing and uniform detection on any camera, management of any number of cameras, and per-camera zones and calibration work today. Real-time alerts, the control room and face attendance are being completed module by module towards **v1.0**. Every capability's status is stated in the [table below](#capabilities) and in the [roadmap](docs/roadmap.md).
+> **Pre-release, version 0.14.** The platform core (accounts and roles, access governance, English and Urdu, the review queue, attendance and eligibility, containerised deployment), live gender-mixing and uniform detection on any camera, management of any number of cameras, per-camera zones and calibration, and detection rules edited in the web app with a live preview work today. Real-time alerts, the control room and face attendance are being completed module by module towards **v1.0**. Every capability's status is stated in the [table below](#capabilities) and in the [roadmap](docs/roadmap.md).
 
 ## Why UniShield 360
 
@@ -68,7 +68,8 @@ Administrators and security officers watch every camera from one screen, with de
 | Capability | What it covers | Status |
 | --- | --- | --- |
 | **Gender-mixing monitoring** | A man and a woman within 5 m for at least 1 second, including walking together (recognised from shared movement); one event per pair, with the snapshot and a close-up of each person, sent to the security review queue | 🟢 v0.11.0, distance in metres from the lens and body height; per-camera distance, calibration and zones in v0.13.0 |
-| **Uniform compliance (men only)** | Men not in a white shirt with grey or black trousers flagged with snapshot evidence, after several looks agree; women never evaluated; the uniform is described in words and can be changed without retraining | 🟢 v0.11.0. Uniform settings in the web app: Module 14 |
+| **Uniform compliance (men only)** | Men not in a white shirt with grey or black trousers flagged with snapshot evidence, after several looks agree; women never evaluated; the uniform is described in words and can be changed without retraining | 🟢 v0.11.0; edited in the web app with a live preview in v0.14.0 |
+| **Detection rules** | Administrators describe the men's uniform in plain words, choose relaxed, balanced or strict judging, switch each rule on or off for every camera and set the mixing minimum time; **Try it on a camera** shows how an unsaved wording judges the people in view; changes reach every running camera within a second and are recorded in the access log | 🟢 v0.14.0 |
 | **Perception engine** | YOLOX person detection, ByteTrack tracking, SigLIP gender and uniform recognition on a background thread; any camera, portrait or landscape, up to 4K ([models](docs/models.md)) | 🟢 v0.11.0 |
 | **Camera management** | Webcams, network cameras (RTSP/HTTP) and video files added, edited and switched on or off in the web app; one pipeline per camera with shared models, automatic reconnection, live state and frame rate per camera; stream passwords never shown or logged | 🟢 v0.12.0 |
 | **Zones and site calibration** | Watch and ignore zones drawn on each camera's picture (a public road, a reception desk or a poster is never checked); rules, mixing distance and a distance correction per camera, applied live without a restart | 🟢 v0.13.0 |
@@ -322,7 +323,7 @@ UniShield 360 is delivered in **30 modules across six phases**. Every module is 
 | --- | --- | --- | --- |
 | 1 · Foundation | 1–6 | Repository, backend architecture, database and migrations, authentication, CI/CD and Docker, design system | ✅ Complete |
 | 2 · Platform | 7–8 | Platform owner and access governance, English and Urdu | ✅ Complete |
-| 3 · Vision control room | 9–17 | Class taxonomy and evaluation, inference engines, perception engine, camera workers, gender-mixing and uniform engines, evidence, real-time alerts, control room | 🔄 In progress (Modules 9–13 ✅) |
+| 3 · Vision control room | 9–17 | Class taxonomy and evaluation, inference engines, perception engine, camera workers, gender-mixing and uniform engines, evidence, real-time alerts, control room | 🔄 In progress (Modules 9–14 ✅) |
 | 4 · Face attendance | 18–20 | Consent-based enrollment, recognition engine, automated attendance with review | ⏳ |
 | 5 · Academic core | 21–25 | Semesters and timetables, people and enrollment, attendance marking, eligibility, reports and student portal | ⏳ |
 | 6 · Ship | 26–30 | Analytics, data governance, end-to-end testing, hardening, v1.0.0 | ⏳ |

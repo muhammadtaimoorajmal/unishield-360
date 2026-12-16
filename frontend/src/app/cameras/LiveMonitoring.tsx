@@ -33,7 +33,7 @@ import { isAdmin } from "@/lib/access";
 import { apiJson, apiUrl, errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { formatNumber } from "@/lib/format";
-import type { Camera, CameraKind, CameraState, LiveVideoStatus, Readiness } from "@/lib/types";
+import type { Camera, CameraKind, CameraState, LiveVideoStatus, Readiness, SitePolicy } from "@/lib/types";
 import { useApiQuery } from "@/lib/use-api";
 
 import { CameraForm } from "./CameraForm";
@@ -80,6 +80,7 @@ export function LiveMonitoring() {
   const admin = isAdmin(me.role);
   const cameras = useApiQuery<Camera[]>("/api/v1/cameras", { refreshMs: 5_000 });
   const health = useApiQuery<Readiness>("/health/ready", { refreshMs: 10_000 });
+  const policy = useApiQuery<SitePolicy>("/api/v1/policy", { refreshMs: 30_000 }).data;
   const [chosen, setChosen] = useState<number | null>(null);
   const [editor, setEditor] = useState<Editor>({ open: false, camera: null });
   const [zoning, setZoning] = useState<Camera | null>(null);
@@ -355,20 +356,33 @@ export function LiveMonitoring() {
           </Card>
 
           <Card>
-            <CardHeader title={t("monitoring.policies.title")} icon={<Timer />} />
+            <CardHeader
+              title={t("monitoring.policies.title")}
+              icon={<Timer />}
+              actions={
+                admin && (
+                  <ButtonLink href="/policy" variant="ghost" size="sm">
+                    {t("monitoring.policies.edit")}
+                  </ButtonLink>
+                )
+              }
+            />
             <CardBody className="flex flex-col gap-3">
               <Policy
                 icon={<UsersRound className="size-4" />}
                 tone="bg-mixing/12 text-mixing"
                 title={t("monitoring.policies.mixingTitle")}
                 text={
-                  !selected
-                    ? t("monitoring.policies.mixingText")
-                    : selected.mixing_enabled
-                      ? t("monitoring.policies.mixingAt", {
-                          distance: formatNumber(selected.mixing_distance_m, { maximumFractionDigits: 1 }),
-                        })
-                      : t("monitoring.policies.off")
+                  policy && !policy.mixing_enabled
+                    ? t("monitoring.policies.siteOff")
+                    : !selected
+                      ? t("monitoring.policies.mixingText")
+                      : selected.mixing_enabled
+                        ? t("monitoring.policies.mixingAt", {
+                            distance: formatNumber(selected.mixing_distance_m, { maximumFractionDigits: 1 }),
+                            seconds: formatNumber(policy?.mixing_min_seconds ?? 1, { maximumFractionDigits: 1 }),
+                          })
+                        : t("monitoring.policies.off")
                 }
               />
               <Policy
@@ -376,9 +390,13 @@ export function LiveMonitoring() {
                 tone="bg-uniform/15 text-uniform"
                 title={t("monitoring.policies.uniformTitle")}
                 text={
-                  selected && !selected.uniform_enabled
-                    ? t("monitoring.policies.off")
-                    : t("monitoring.policies.uniformText")
+                  policy && !policy.uniform_enabled
+                    ? t("monitoring.policies.siteOff")
+                    : selected && !selected.uniform_enabled
+                      ? t("monitoring.policies.off")
+                      : policy
+                        ? t("monitoring.policies.uniformIs", { description: `\u2068${policy.uniform_description}\u2069` })
+                        : t("monitoring.policies.uniformText")
                 }
               />
               {selected && (

@@ -453,10 +453,12 @@ def test_cli_create_admin_interactive_mismatch(
     assert "do not match" in capsys.readouterr().err
 
 
-def test_cli_create_admin_rejects_bad_email(tmp_path, monkeypatch, capsys) -> None:
+@pytest.mark.parametrize("email", ["nope", "it@campus.test", "it@campus.local"])
+def test_cli_create_admin_rejects_bad_email(tmp_path, monkeypatch, capsys, email: str) -> None:
+    """Addresses the sign-in form refuses (reserved domains too) are refused here."""
     monkeypatch.setattr("sys.stdin", io.StringIO("Admin-Password-99\n"))
     url = f"sqlite:///{(tmp_path / 'cli.db').as_posix()}"
-    assert main(["--database-url", url, "create-admin", "--email", "nope", "--password-stdin"]) == 1
+    assert main(["--database-url", url, "create-admin", "--email", email, "--password-stdin"]) == 1
     assert "email" in capsys.readouterr().err
 
 

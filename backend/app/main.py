@@ -39,6 +39,8 @@ UniShield 360 API: smart campus compliance monitoring, attendance and exam eligi
 * **Attendance**: courses, timetable generation, enrollment, marking, eligibility.
 * **Violations**: policy events from the computer-vision pipeline, with human review.
 * **Cameras**: register campus cameras (webcams, RTSP/HTTP streams, video files).
+* **Policy**: the men's uniform in words, its strictness and the site-wide rule
+  switches, with a preview of the uniform on a live camera.
 * **Live video**: annotated MJPEG stream and live performance of each camera.
 * **Media**: evidence snapshots, served only to signed-in monitoring staff.
 * **Health**: liveness and readiness probes.
@@ -61,6 +63,10 @@ OPENAPI_TAGS = [
         "name": "Cameras",
         "description": "Campus cameras: monitoring staff can view, administrators manage.",
     },
+    {
+        "name": "Policy",
+        "description": "The site's detection rules: administrators edit, monitoring staff view.",
+    },
     {"name": "Live video", "description": "Annotated camera stream and live alerts."},
     {"name": "Media", "description": "Evidence snapshots (authenticated)."},
 ]
@@ -70,13 +76,16 @@ def _start_cameras(application: FastAPI, settings: Settings) -> None:
     """Open every enabled camera; on a fresh install, register the configured one."""
     # Imported lazily so the API can start without the CV stack in tests.
     from app.cv.manager import CameraConfig, CameraManager
+    from app.cv.policy import PolicyConfig
     from app.services.cameras import bootstrap_camera, list_cameras
+    from app.services.policy import load_policy
 
     session_factory = application.state.session_factory
     manager = CameraManager(settings, session_factory, enabled=settings.camera_enabled)
     application.state.cameras = manager
     try:
         with session_factory() as db:
+            manager.policy = PolicyConfig.of(load_policy(db, settings))
             if settings.camera_enabled and bootstrap_camera(db, settings) is not None:
                 logger.info(
                     "Registered camera %r from UNISHIELD_CAMERA_* settings", settings.camera_id

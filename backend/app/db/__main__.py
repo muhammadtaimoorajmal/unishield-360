@@ -22,6 +22,7 @@ import getpass
 import logging
 import sys
 
+from pydantic import EmailStr, TypeAdapter, ValidationError
 from sqlalchemy.engine import Engine
 
 from app import models as _models  # noqa: F401  (registers every table)
@@ -101,8 +102,12 @@ def _read_password(from_stdin: bool) -> str:
 
 def _create_privileged(engine: Engine, email: str, name: str, password: str, role: Role) -> int:
     email = normalize_email(email)
-    if "@" not in email:
-        print("error: --email must be an email address", file=sys.stderr)
+    try:
+        # The same check as the sign-in form: an address it refuses (such as a reserved
+        # domain like example.test) would create an account nobody can sign in to.
+        TypeAdapter(EmailStr).validate_python(email)
+    except ValidationError:
+        print("error: --email must be an email address that can sign in", file=sys.stderr)
         return 1
     problems = strength_issues(password, email=email, name=name)
     if problems:

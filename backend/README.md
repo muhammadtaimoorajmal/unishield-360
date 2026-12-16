@@ -64,9 +64,20 @@ A camera is a **webcam** (its index: `0` is the built-in one), a **network strea
 - **Passwords stay on the server.** A stream URL's password (and `password`, `token` or `key` query parameters) is returned as `***`. Sending the masked URL back keeps the stored password, so an administrator can change the path or port without retyping it. The audit log records every change with the password masked.
 - **First start.** When no camera is registered and `UNISHIELD_CAMERA_ENABLED` is on, the camera described by `UNISHIELD_CAMERA_ID`, `_SOURCE`, `_MIRROR` and `_HFOV_DEG` is registered (the laptop webcam by default), so a new installation works out of the box and an existing one keeps its camera.
 - **Live state.** Each camera reports `live`, `connecting`, `offline` (cannot be reached, with the reason), `stopped` or `disabled`, with its frame rate, delay and people in view.
-- **Rules and calibration per camera.** `mixing_enabled`, `uniform_enabled`, `mixing_distance_m` (0.5–50, new cameras take `UNISHIELD_MIXING_DISTANCE_M`), `distance_scale` (0.25–4, a correction for estimated distances) and `zones`. These, and the field of view, are applied to the running pipeline without a restart; a rule switched off server-wide stays off.
+- **Rules and calibration per camera.** `mixing_enabled`, `uniform_enabled`, `mixing_distance_m` (0.5–50, new cameras take `UNISHIELD_MIXING_DISTANCE_M`), `distance_scale` (0.25–4, a correction for estimated distances) and `zones`. These, and the field of view, are applied to the running pipeline without a restart; a rule switched off for the whole site stays off.
 - **Zones** (`app/cv/zones.py`). Up to 12 polygons per camera, corners as fractions of the picture: `watch` zones limit the rules to people standing inside them, `ignore` zones exclude people standing inside them. A person stands at the bottom middle of their box. People outside are drawn as "Not watched" and never sent to the recogniser, which also saves time. `GET /api/v1/cameras/{id}/snapshot` returns the picture the zones are drawn on.
 - **Evidence.** Each event stores its snapshot, a close-up of every person involved (`<snapshot>_man.jpg`, `<snapshot>_woman.jpg`) and `facts`: the rule, the distance and duration of a mixing event, whether the two were walking together (both moved the same way), and each person's track number and close-up. The web app writes the event sentence from the facts in the reader's language; `details` keeps an English sentence for logs.
+
+### Detection rules
+
+The rules every camera applies live in one database row (`site_policies`), edited by owners and administrators on the web app's **Detection rules** page or through `/api/v1/policy` (`app/cv/policy.py`):
+
+- **Switches.** Gender mixing and uniform on or off for the whole site, and the seconds a man and a woman must stay within a camera's distance.
+- **The uniform in words.** A shirt and up to six allowed trousers, in plain English (normalised to lower case). The built-in words are in the shipped prompt bank; new words are encoded by the SigLIP text encoder, which is loaded on first use. Wording the server cannot encode is refused with 422 before anything is saved.
+- **Strictness.** `relaxed`, `balanced` (the calibrated default) or `strict`, or an exact `uniform_threshold` for advanced use.
+- **Live and audited.** A saved change is applied to every running pipeline within a frame: thresholds and switches at once, and a new wording discards the uniform looks taken under the old one (gender is kept). Every change is recorded as `policy_updated` with the fields before and after.
+- **Preview.** `POST /api/v1/policy/preview` judges the people in a camera's newest analysed frame with a wording that is not saved, one look each, and returns the clean picture with each person's box, gender, uniform verdict and margin.
+- **First start.** The row is created from `UNISHIELD_UNIFORM_*` and `UNISHIELD_MIXING_*`; from then on those settings are not read.
 
 ### Live video speed
 
@@ -129,13 +140,13 @@ Settings are read from environment variables prefixed `UNISHIELD_`, or from `bac
 | `UNISHIELD_RECOGNITION_ENABLED` | `true` | Recognise gender and uniform per person (general detector) |
 | `UNISHIELD_RECOGNITION_DEVICE` | `auto` | `auto` uses an Intel GPU or NPU through OpenVINO when available, otherwise the CPU |
 | `UNISHIELD_RECOGNITIONS_PER_FRAME` | `2` | People looked at per frame, on a background thread |
-| `UNISHIELD_UNIFORM_ENABLED` | `true` | Uniform policy (men only) |
-| `UNISHIELD_UNIFORM_TOP` | `white shirt` | The uniform's top, in words |
-| `UNISHIELD_UNIFORM_BOTTOMS` | `black trousers,grey trousers,dark grey trousers` | Accepted trousers, comma-separated. Other descriptions than the built-in ones need the `text` model bundle |
-| `UNISHIELD_UNIFORM_THRESHOLD` | `0.02` | Higher is stricter |
-| `UNISHIELD_MIXING_ENABLED` | `true` | Gender-mixing policy |
-| `UNISHIELD_MIXING_DISTANCE_M` | `5` | A man and a woman closer than this, in metres… |
-| `UNISHIELD_MIXING_MIN_SECONDS` | `1` | …for at least this long raise an event |
+| `UNISHIELD_UNIFORM_ENABLED` | `true` | Uniform policy (men only), on first start; then [Detection rules](#detection-rules) |
+| `UNISHIELD_UNIFORM_TOP` | `white shirt` | The uniform's top, in words (first start) |
+| `UNISHIELD_UNIFORM_BOTTOMS` | `black trousers,grey trousers,dark grey trousers` | Accepted trousers, comma-separated (first start). Other descriptions than the built-in ones need the `text` model bundle |
+| `UNISHIELD_UNIFORM_THRESHOLD` | `0.01` | Higher is stricter (first start) |
+| `UNISHIELD_MIXING_ENABLED` | `true` | Gender-mixing policy (first start) |
+| `UNISHIELD_MIXING_DISTANCE_M` | `5` | A man and a woman closer than this, in metres (the default for new cameras)… |
+| `UNISHIELD_MIXING_MIN_SECONDS` | `1` | …for at least this long raise an event (first start) |
 | `UNISHIELD_PERSON_HEIGHT_M` | `1.7` | Average body height, the scale of the distance estimate |
 | `UNISHIELD_DETECTION_CONFIDENCE` | `0.4` | Custom model: minimum detection score |
 | `UNISHIELD_DETECTION_NMS_IOU` | `0.4` | Custom model: overlap above which two boxes count as the same person |
@@ -173,6 +184,9 @@ Settings are read from environment variables prefixed `UNISHIELD_`, or from `bac
 | GET | `/api/v1/cameras/{id}/stream` | Live annotated MJPEG stream of one camera (503 if it is not running) |
 | GET | `/api/v1/cameras/{id}/status` | Live performance of one camera: frame rates, delay, engines, people |
 | GET | `/api/v1/cameras/{id}/snapshot` | The camera's current picture without overlays (JPEG), for drawing zones (503 if it is not running) |
+| GET | `/api/v1/policy` | The site's detection rules; admin and security |
+| PATCH | `/api/v1/policy` | Change them (applied live to every camera, audited); owners and admins |
+| POST | `/api/v1/policy/preview` | Judge a running camera's current picture by an unsaved uniform wording; owners and admins |
 | GET | `/api/v1/video_feed`, `/api/v1/video_feed/status` | Stream and performance of the default camera (the first one running) |
 | GET | `/api/v1/media/{path}` | Evidence image (admin and security only) |
 | WS | `/ws/live-alerts` | Placeholder echo socket for admin and security; real alerts arrive in Module 16 |

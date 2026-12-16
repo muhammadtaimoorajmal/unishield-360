@@ -1,7 +1,7 @@
 "use client";
 
 import { FileVideo, FlipHorizontal2, Power, Radio, Shirt, UsersRound, Webcam } from "lucide-react";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,7 @@ import { DialogFormFooter } from "@/components/ui/dialog";
 import { Callout } from "@/components/ui/feedback";
 import { Field, Input } from "@/components/ui/form";
 import { Segmented } from "@/components/ui/segmented";
+import { Toggle } from "@/components/ui/toggle";
 import { useI18n } from "@/i18n";
 import { apiJson, errorMessage } from "@/lib/api";
 import type { Camera, CameraKind } from "@/lib/types";
@@ -292,37 +293,5 @@ export function CameraForm({
         </Button>
       </DialogFormFooter>
     </form>
-  );
-}
-
-function Toggle({
-  icon,
-  label,
-  hint,
-  checked,
-  onChange,
-}: {
-  icon: ReactNode;
-  label: string;
-  hint: string;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <label className="flex items-start gap-3 rounded-lg border border-border p-4">
-      <input
-        type="checkbox"
-        className="mt-0.5 size-4 accent-[var(--primary)]"
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-      />
-      <span>
-        <span className="flex items-center gap-2 text-sm font-medium">
-          {icon}
-          {label}
-        </span>
-        <span className="mt-0.5 block text-xs text-muted-foreground">{hint}</span>
-      </span>
-    </label>
   );
 }

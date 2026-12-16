@@ -240,7 +240,55 @@ export type AuditAction =
   | "password_reset"
   | "camera_created"
   | "camera_updated"
-  | "camera_deleted";
+  | "camera_deleted"
+  | "policy_updated";
+
+/** How strictly a man's clothing must match the uniform description. */
+export type Strictness = "relaxed" | "balanced" | "strict" | "custom";
+
+/** The detection rules every camera applies (GET /api/v1/policy). */
+export type SitePolicy = {
+  uniform_enabled: boolean;
+  /** What men wear on top, in plain English words, e.g. "white shirt". */
+  uniform_top: string;
+  /** Trousers allowed with it (any one of them). */
+  uniform_bottoms: string[];
+  uniform_strictness: Strictness;
+  uniform_threshold: number;
+  /** How events put it, e.g. "white shirt with black or grey trousers". */
+  uniform_description: string;
+  mixing_enabled: boolean;
+  /** Seconds a man and a woman must stay within the distance before an event. */
+  mixing_min_seconds: number;
+  /** Whether new words can be used (the optional text encoder is installed). */
+  rewording_available: boolean;
+  default_top: string;
+  default_bottoms: string[];
+  updated_at: string | null;
+  updated_by_name: string | null;
+};
+
+/** One person in a uniform preview, judged from a single look. */
+export type PreviewPerson = {
+  track: number;
+  /** x1, y1, x2, y2 as fractions of the picture's width and height. */
+  box: [number, number, number, number];
+  gender: "man" | "woman" | "unsure";
+  /** For men only; "not_judged" when too far away or cut off by the frame. */
+  uniform: "uniform" | "no_uniform" | "not_judged" | null;
+  margin: number | null;
+};
+
+export type UniformPreview = {
+  camera_id: number;
+  /** data:image/jpeg;base64,… */
+  image: string;
+  width: number;
+  height: number;
+  uniform_description: string;
+  uniform_threshold: number;
+  people: PreviewPerson[];
+};
 
 export type AuditEvent = {
   id: number;

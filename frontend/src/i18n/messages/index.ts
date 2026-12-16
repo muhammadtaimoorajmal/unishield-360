@@ -9,6 +9,7 @@ import { dashboard } from "./dashboard";
 import { labels } from "./labels";
 import { language } from "./language";
 import { monitoring } from "./monitoring";
+import { policy } from "./policy";
 import { review } from "./review";
 import { shell } from "./shell";
 import { students } from "./students";
@@ -24,6 +25,7 @@ const NAMESPACES = {
   labels,
   language,
   monitoring,
+  policy,
   review,
   shell,
   students,

@@ -15,6 +15,7 @@ from dataclasses import dataclass, fields
 from typing import Any
 
 from app.core.config import Settings
+from app.cv.policy import PolicyConfig
 from app.cv.zones import Zone
 
 logger = logging.getLogger(__name__)
@@ -73,13 +74,16 @@ class CameraConfig:
             if f.name not in LIVE_FIELDS
         )
 
-    def live_settings(self, settings: Settings) -> dict[str, Any]:
-        """The pipeline's live settings; a rule switched off server-wide stays off."""
+    def live_settings(self, policy: PolicyConfig) -> dict[str, Any]:
+        """The pipeline's live settings; a rule switched off for the site stays off."""
         return {
             "camera_hfov_deg": self.hfov_deg,
-            "mixing_enabled": self.mixing_enabled and settings.mixing_enabled,
-            "uniform_enabled": self.uniform_enabled and settings.uniform_enabled,
+            "mixing_enabled": self.mixing_enabled and policy.mixing_enabled,
+            "uniform_enabled": self.uniform_enabled and policy.uniform_enabled,
             "mixing_distance_m": self.mixing_distance_m,
+            "mixing_min_seconds": policy.mixing_min_seconds,
+            "uniform_threshold": policy.uniform_threshold,
+            "uniform_description": policy.uniform_policy.description,
             "distance_scale": self.distance_scale,
             "zones": self.zones,
         }
@@ -119,9 +123,19 @@ class SharedRecognizer:
         self._recognizer = recognizer
         self._lock = threading.Lock()
 
-    def observe(self, crops: Any) -> Any:
+    def observe(self, crops: Any, prompts: Any = None) -> Any:
         with self._lock:
-            return self._recognizer.observe(crops)
+            if prompts is None:
+                return self._recognizer.observe(crops)
+            return self._recognizer.observe(crops, prompts)
+
+    def prompts_for(self, policy: Any) -> Any:
+        with self._lock:
+            return self._recognizer.prompts_for(policy)
+
+    def set_policy(self, policy: Any) -> None:
+        with self._lock:
+            self._recognizer.set_policy(policy)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._recognizer, name)
@@ -145,8 +159,11 @@ class CameraManager:
         enabled: bool,
         pipeline_factory: PipelineFactory | None = None,
         models_factory: Callable[[], tuple[Any, Any]] | None = None,
+        policy: PolicyConfig | None = None,
     ) -> None:
         self.settings = settings
+        #: The site's detection policy (see :meth:`set_policy`).
+        self.policy = policy or PolicyConfig.from_settings(settings)
         self.session_factory = session_factory
         self.enabled = enabled
         self._pipeline_factory = pipeline_factory or self._build_pipeline
@@ -164,7 +181,7 @@ class CameraManager:
 
         for path in missing_model_files(self.settings):
             logger.error("Model file missing: %s (run: python scripts/download_models.py)", path)
-        recognizer = build_recognizer_or_none(self.settings)
+        recognizer = build_recognizer_or_none(self.settings, self.policy.uniform_policy)
         return (
             SharedDetector(build_detector(self.settings)),
             SharedRecognizer(recognizer) if recognizer is not None else None,
@@ -199,7 +216,7 @@ class CameraManager:
                     if running == config:
                         return
                     if not config.restart_needed(running):
-                        pipeline.configure(**config.live_settings(self.settings))
+                        pipeline.configure(**config.live_settings(self.policy))
                         self._configs[config.id] = config
                         logger.info("Camera %s rules updated", config.key)
                         return
@@ -208,7 +225,7 @@ class CameraManager:
                 try:
                     detector, recognizer = self._shared_models()
                     pipeline = self._pipeline_factory(config, detector, recognizer)
-                    pipeline.configure(**config.live_settings(self.settings))
+                    pipeline.configure(**config.live_settings(self.policy))
                     pipeline.start()
                 except Exception as exc:
                     self._errors[config.id] = f"Could not start: {exc}".strip()
@@ -220,6 +237,57 @@ class CameraManager:
                 self._stop(config.id)
                 self._errors.pop(config.id, None)
                 self._configs[config.id] = config
+
+    @property
+    def recognizer(self) -> Any | None:
+        """The shared recogniser, once the models are loaded (``None`` otherwise)."""
+        return self._models[1] if self._models is not None else None
+
+    def prepare_policy(self, policy: PolicyConfig) -> None:
+        """Make sure ``policy`` can be applied, before it is saved.
+
+        With the recogniser loaded, the new wording is encoded now (and cached), so
+        applying it later cannot fail. Raises
+        :class:`app.cv.recognition.RecognitionError` if the wording cannot be encoded.
+        """
+        recognizer = self.recognizer
+        if recognizer is not None and not policy.same_wording(self.policy):
+            recognizer.prompts_for(policy.uniform_policy)
+
+    def set_policy(self, policy: PolicyConfig) -> None:
+        """Apply a new site policy to every running camera, without restarting any."""
+        with self._lock:
+            reworded = not policy.same_wording(self.policy)
+            recognizer = self.recognizer
+            if recognizer is not None and (reworded or policy != self.policy):
+                recognizer.set_policy(policy.uniform_policy)
+            self.policy = policy
+            for camera_id, pipeline in self._pipelines.items():
+                pipeline.configure(
+                    **self._configs[camera_id].live_settings(policy), reset_uniform=reworded
+                )
+        logger.info("Detection policy updated%s", " (uniform reworded)" if reworded else "")
+
+    def preview(self, camera_id: int, policy: PolicyConfig) -> Any:
+        """The camera's newest picture judged by ``policy``'s uniform (not yet saved).
+
+        Raises :class:`LookupError` when the camera is not running or has no picture
+        yet, :class:`RuntimeError` when no recogniser is loaded, and
+        :class:`app.cv.recognition.RecognitionError` when the wording cannot be encoded.
+        """
+        pipeline = self._pipelines.get(camera_id)
+        if pipeline is None or not pipeline.running:
+            raise LookupError("Camera is not running")
+        recognizer = self.recognizer
+        if recognizer is None or pipeline.recognizer is None:
+            raise RuntimeError("Person recognition is not available on this camera")
+        prompts = recognizer.prompts_for(policy.uniform_policy)
+        preview = pipeline.preview(
+            lambda crops: recognizer.observe(crops, prompts), policy.uniform_threshold
+        )
+        if preview is None:
+            raise LookupError("The camera has no picture yet")
+        return preview
 
     def remove(self, camera_id: int) -> None:
         with self._lock:

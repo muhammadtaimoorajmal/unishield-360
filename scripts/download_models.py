@@ -15,8 +15,9 @@ Bundles
     The FP16 SigLIP image encoder, used on Intel GPUs and NPUs through OpenVINO
     (about four times faster than the CPU). 186 MB.
 ``text``
-    The SigLIP text encoder and tokenizer. Only needed to use uniform descriptions
-    other than the built-in ones (see ``UNISHIELD_UNIFORM_TOP``). About 225 MB.
+    The SigLIP text encoder and tokenizer, for describing the uniform in words other
+    than the built-in ones on the Detection rules page. Loaded into memory only when
+    a new wording is used. About 225 MB.
 ``accurate``
     YOLOX-S, a larger person detector for distant or small people. 36 MB.
 ``custom``
@@ -25,9 +26,8 @@ Bundles
 
 Usage (from the repository root)::
 
-    python scripts/download_models.py                  # general + gpu
-    python scripts/download_models.py general          # CPU-only machines and Docker
-    python scripts/download_models.py general text     # several bundles
+    python scripts/download_models.py                  # general + gpu + text
+    python scripts/download_models.py general text     # CPU-only machines and Docker
     python scripts/download_models.py all              # everything
     python scripts/download_models.py --list           # show the catalogue
     python scripts/download_models.py --dest /opt/m    # another models folder
@@ -152,7 +152,7 @@ CATALOGUE: tuple[ModelFile, ...] = (
 )
 
 BUNDLES: tuple[str, ...] = ("general", "gpu", "text", "accurate", "custom", "custom-training")
-DEFAULT_BUNDLES: tuple[str, ...] = ("general", "gpu")
+DEFAULT_BUNDLES: tuple[str, ...] = ("general", "gpu", "text")
 
 
 def target_path(item: ModelFile, dest: Path) -> Path:

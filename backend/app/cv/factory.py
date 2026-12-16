@@ -81,18 +81,30 @@ def build_detector(settings: Settings) -> Any:
     )
 
 
-def build_recognizer_or_none(settings: Settings) -> AttributeRecognizer | None:
-    """The person recogniser, or ``None`` when disabled or unavailable (logged)."""
+def build_recognizer_or_none(
+    settings: Settings, policy: UniformPolicy | None = None
+) -> AttributeRecognizer | None:
+    """The person recogniser, or ``None`` when disabled or unavailable (logged).
+
+    ``policy`` is the uniform to judge (the site's saved policy); the settings' uniform
+    otherwise. If the saved wording cannot be encoded here (the text encoder was removed
+    since), the settings' uniform is used and the problem logged.
+    """
     if settings.detector == "custom" or not settings.recognition_enabled:
         return None
+    wanted = policy or uniform_policy(settings)
     try:
         return build_recognizer(
             settings.models_dir,
             device=settings.recognition_device,
             threads=settings.inference_threads,
-            policy=uniform_policy(settings),
+            policy=wanted,
         )
     except RecognitionError as exc:
+        fallback = uniform_policy(settings)
+        if policy is not None and policy != fallback and "text embedding" in str(exc):
+            logger.error("Uniform wording unavailable, using the built-in one: %s", exc)
+            return build_recognizer_or_none(settings)
         logger.error("Person recognition is off: %s", exc)
         return None
 

@@ -46,6 +46,8 @@ The owner has every permission an administrator has; the `admin` column applies 
 | `/api/v1/violations`, review | ✅ | — | ✅ | — |
 | `GET /api/v1/cameras`, camera streams, status and snapshots, `/api/v1/video_feed`, `/api/v1/media/*`, `WS /ws/live-alerts` | ✅ | — | ✅ | — |
 | Camera add, edit, remove | ✅ | — | — | — |
+| `GET /api/v1/policy` (detection rules) | ✅ | — | ✅ | — |
+| Detection rules change, uniform preview | ✅ | — | — | — |
 
 Unauthenticated requests receive `401`; signed-in users without permission receive `403`. The rules are enforced by the API (`app/api/deps.py`). The web app hides pages a role cannot use, but it is not the security boundary.
 
@@ -105,6 +107,8 @@ Every security-relevant action is written to the `audit_events` table in the sam
 | `role_changed` | A role is granted or withdrawn, including from the command line |
 | `user_deactivated`, `user_reactivated` | An account is switched off or on |
 | `password_reset` | An administrator or owner sets a new password for someone |
+| `camera_created`, `camera_updated`, `camera_deleted` | An administrator or owner adds, edits or removes a camera (changed settings; stream passwords masked, zones as a count) |
+| `policy_updated` | An administrator or owner changes the detection rules (each changed rule, before and after) |
 
 Each event stores who acted, whose account was affected, both names as they were at the time (so the history survives later renames and deletions), the IP address and the time. Passwords and password hashes are never written to the trail. Owners and administrators read it with `GET /api/v1/audit` (filters: `action`, `user_id`; paged newest first) and on the **Access log** tab of *Users & access*. Every user sees the events on their own account under *My account → Recent activity* (`GET /api/v1/auth/activity`).
 

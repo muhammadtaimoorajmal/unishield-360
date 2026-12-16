@@ -130,6 +130,14 @@ class EvidenceBook:
             return 1.0 + min(waited / 60.0, 0.9)
         return None
 
+    def reset_uniform(self) -> None:
+        """Forget every uniform look (the uniform is now described differently).
+
+        Gender evidence is kept: it does not depend on the uniform's wording.
+        """
+        for evidence in self.tracks.values():
+            evidence.uniform.clear()
+
     def forget(self, keep: Iterable[int]) -> None:
         """Drop evidence of tracks the tracker no longer keeps."""
         keep = set(keep)

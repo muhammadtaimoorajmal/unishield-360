@@ -107,14 +107,16 @@ Every camera has its own rules and calibration, set by an administrator on the *
 
 1. **Field of view.** In the camera's settings, enter the horizontal angle from the lens data sheet (typical values: 60–80° for fixed CCTV lenses, 90–110° for wide-angle ones). It sets the scale of every distance.
 2. **Check a known distance.** Ask two people to stand a measured distance apart (2 m is convenient) in the middle of the scene. When the system decides who is who, the video shows the estimated gap between a man and a woman ("Mixing 2.5 m"). Set **Distance correction** to measured ÷ shown (2 ÷ 2.5 = 0.8). Leave it at 1 if the estimate is close.
-3. **Rules.** Switch gender mixing or uniform off for this camera if it does not apply there, and set its **mixing distance** (5 m by default, from `UNISHIELD_MIXING_DISTANCE_M`). A rule switched off in `.env` stays off on every camera.
+3. **Rules.** Switch gender mixing or uniform off for this camera if it does not apply there, and set its **mixing distance** (5 m by default, from `UNISHIELD_MIXING_DISTANCE_M`). A rule switched off on the **Detection rules** page stays off on every camera.
 4. **Zones.** Choose **Zones** on the camera and draw on its current picture:
    - **watch** zones: when a camera has any, only people standing inside one are checked (for example the footpath in front of the gate, not the public road behind it);
    - **ignore** zones: people standing there are never checked (a reception desk where visitors meet, a poster or screen showing people).
 
    People count where their feet are, so draw zones on the ground. The video outlines watch zones in teal and ignore zones in grey, and marks people outside them as "Not watched".
 
-The policies themselves (`UNISHIELD_MIXING_*`, `UNISHIELD_UNIFORM_*`) are listed in [`backend/.env.example`](../backend/.env.example) and described in [models.md](models.md).
+### Detection rules
+
+The rules every camera applies are set by an administrator on the **Detection rules** page (`/policy`): gender mixing and uniform switched on or off for the whole site, how long a man and a woman must stay close before an event, the men's uniform in plain words, and how strictly it is judged. **Try it on a camera** shows, before saving, how the wording judges the people a running camera sees. Saved changes reach every running camera within a second and are recorded in the access log. The `UNISHIELD_MIXING_*` and `UNISHIELD_UNIFORM_*` settings in [`backend/.env.example`](../backend/.env.example) only fill in the rules on first start; see [models.md](models.md#changing-the-uniform).
 
 Before relying on the system, record a few minutes from each camera position and check it with the [scenario runner](scenario-testing.md).
 
@@ -146,8 +148,8 @@ The Compose settings are documented in [`.env.example`](../.env.example). Every 
 | `UNISHIELD_INFERENCE_ENGINE` / `_THREADS` | `auto` / `0` | Inference engine and CPU threads |
 | `UNISHIELD_DETECTOR` / `UNISHIELD_PERSON_MODEL` | `general` / `yolox-tiny` | Perception stack and person detector size |
 | `UNISHIELD_CAMERA_HFOV_DEG` | `70` | Lens field of view of that first camera |
-| `UNISHIELD_MIXING_ENABLED` / `_DISTANCE_M` / `_MIN_SECONDS` | `true` / `5` / `1` | Gender-mixing policy |
-| `UNISHIELD_UNIFORM_ENABLED` / `_TOP` / `_BOTTOMS` | `true` / `white shirt` / `black trousers,grey trousers,dark grey trousers` | Uniform policy (men only). A description other than the built-in ones needs the `text` model bundle: run `python scripts/download_models.py general text --dest models` and mount `./models` at `/opt/unishield/models` in the backend service |
+| `UNISHIELD_MIXING_ENABLED` / `_DISTANCE_M` / `_MIN_SECONDS` | `true` / `5` / `1` | Gender-mixing policy on first start (then edited on the Detection rules page); the distance is the default for new cameras |
+| `UNISHIELD_UNIFORM_ENABLED` / `_TOP` / `_BOTTOMS` | `true` / `white shirt` / `black trousers,grey trousers,dark grey trousers` | Uniform policy (men only) on first start, then edited on the Detection rules page. The image includes the text encoder, so any wording works |
 | `UNISHIELD_IMAGE_REGISTRY` / `UNISHIELD_VERSION` | `ghcr.io/muhammadtaimoorajmal` / `latest` | Which images to run |
 
 ## Building images yourself
