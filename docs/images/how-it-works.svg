@@ -1,0 +1,173 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="440" viewBox="0 0 1200 440" role="img" aria-labelledby="title desc">
+  <title id="title">How UniShield 360 works</title>
+  <desc id="desc">A man and a woman walk side by side through a camera's view. Both are detected and tracked, recognised as a man and a woman, and the distance between them is measured. After a second within 5 metres a gender-mixing event, with a close-up of each person, goes to the review queue. A man standing alone is checked for the uniform and flagged when he is not wearing it. Each pipeline stage lights up as the scene plays.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#070b18"/>
+      <stop offset="1" stop-color="#0d1838"/>
+    </linearGradient>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0f1a35"/>
+      <stop offset="1" stop-color="#16244a"/>
+    </linearGradient>
+    <clipPath id="frame"><rect x="40" y="70" width="660" height="330" rx="14"/></clipPath>
+    <style>
+      text { font-family: "Segoe UI", Inter, Helvetica, Arial, sans-serif; }
+      .walk { animation: walk 10s linear infinite; }
+      .bob { animation: bob 0.55s ease-in-out infinite alternate; }
+      .checking { animation: checking 10s infinite; }
+      .decided { animation: decided 10s infinite; }
+      .mix { animation: mix 10s infinite; }
+      .solo-check { animation: solocheck 10s infinite; }
+      .solo-flag { animation: soloflag 10s infinite; }
+      .card { animation: card 10s infinite; }
+      .card2 { animation: card2 10s infinite; }
+      .stage { animation: stage 10s infinite; opacity: 0.35; }
+      .s2 { animation-delay: 0.6s; } .s3 { animation-delay: 1.2s; } .s4 { animation-delay: 2.2s; }
+      .s5 { animation-delay: 3.8s; } .s6 { animation-delay: 5s; }
+      .rec { animation: rec 1.4s steps(1) infinite; }
+      @keyframes walk { from { transform: translateX(-220px); } to { transform: translateX(260px); } }
+      @keyframes bob { from { transform: translateY(0); } to { transform: translateY(-3px); } }
+      @keyframes checking { 0%, 22% { opacity: 1; } 25%, 100% { opacity: 0; } }
+      @keyframes decided { 0%, 22% { opacity: 0; } 25%, 100% { opacity: 1; } }
+      @keyframes mix { 0%, 34% { opacity: 0; } 38%, 96% { opacity: 1; } 100% { opacity: 0; } }
+      @keyframes solocheck { 0%, 30% { opacity: 1; } 33%, 100% { opacity: 0; } }
+      @keyframes soloflag { 0%, 30% { opacity: 0; } 33%, 100% { opacity: 1; } }
+      @keyframes card { 0%, 48% { opacity: 0; transform: translateX(30px); } 53%, 95% { opacity: 1; transform: translateX(0); } 100% { opacity: 0; } }
+      @keyframes card2 { 0%, 60% { opacity: 0; transform: translateX(30px); } 65%, 95% { opacity: 1; transform: translateX(0); } 100% { opacity: 0; } }
+      @keyframes stage { 0% { opacity: 0.35; } 3%, 18% { opacity: 1; } 24%, 100% { opacity: 0.35; } }
+      @keyframes rec { 0% { opacity: 1; } 50% { opacity: 0.25; } }
+      @media (prefers-reduced-motion: reduce) {
+        .walk, .bob, .checking, .decided, .mix, .solo-check, .solo-flag, .card, .card2, .stage, .rec { animation: none; }
+        .checking, .solo-check { opacity: 0; }
+        .decided, .mix, .solo-flag, .card, .card2, .stage { opacity: 1; }
+      }
+    </style>
+  </defs>
+
+  <rect width="1200" height="440" rx="20" fill="url(#bg)"/>
+  <text x="40" y="46" fill="#ffffff" font-size="22" font-weight="700">One camera, end to end<tspan dx="14" fill="#8090b0" font-size="15" font-weight="400">detect · track · recognise · measure · flag for review</tspan></text>
+
+  <!-- Camera view -->
+  <rect x="40" y="70" width="660" height="330" rx="14" fill="url(#sky)" stroke="#22325a"/>
+  <g clip-path="url(#frame)">
+    <path d="M40 300 L700 300 L700 400 L40 400 Z" fill="#101c38"/>
+    <path d="M40 300 L700 300" stroke="#26365e"/>
+    <path d="M370 300 L300 400 M370 300 L440 400" stroke="#1b2a4e"/>
+
+    <!-- The couple, walking together -->
+    <g class="walk">
+      <g class="bob">
+        <circle cx="200" cy="168" r="14" fill="#c8d3ea"/>
+        <rect x="183" y="185" width="34" height="62" rx="10" fill="#334a7a"/>
+        <rect x="186" y="244" width="12" height="62" rx="5" fill="#25355a"/>
+        <rect x="202" y="244" width="12" height="62" rx="5" fill="#25355a"/>
+        <path d="M262 170 C262 148 290 148 290 170 L293 196 L259 196 Z" fill="#4a3566"/>
+        <circle cx="276" cy="172" r="13" fill="#c8d3ea"/>
+        <path d="M262 190 H290 L301 278 H251 Z" fill="#6b4a8a"/>
+        <rect x="265" y="276" width="9" height="30" rx="4" fill="#2b2140"/>
+        <rect x="279" y="276" width="9" height="30" rx="4" fill="#2b2140"/>
+      </g>
+      <g class="checking" fill="none" stroke="#828282" stroke-width="2.5">
+        <rect x="174" y="146" width="54" height="160"/>
+        <rect x="246" y="150" width="62" height="156"/>
+        <rect x="174" y="126" width="92" height="20" fill="#828282" stroke="none"/>
+        <text x="181" y="141" fill="#fff" stroke="none" font-size="13">#2 Checking</text>
+      </g>
+      <g class="decided" stroke-width="2.5">
+        <rect x="174" y="146" width="54" height="160" fill="none" stroke="#1e78c8"/>
+        <rect x="174" y="126" width="58" height="20" fill="#1e78c8"/>
+        <text x="181" y="141" fill="#fff" font-size="13">#2 Man</text>
+        <rect x="246" y="150" width="62" height="156" fill="none" stroke="#963caa"/>
+        <rect x="246" y="130" width="80" height="20" fill="#963caa"/>
+        <text x="253" y="145" fill="#fff" font-size="13">#1 Woman</text>
+      </g>
+      <g class="mix">
+        <line x1="200" y1="226" x2="276" y2="228" stroke="#dc2828" stroke-width="3.5"/>
+        <rect x="192" y="198" width="92" height="21" rx="3" fill="#dc2828"/>
+        <text x="199" y="213" fill="#fff" font-size="13" font-weight="600">Mixing 1.4 m</text>
+      </g>
+    </g>
+
+    <!-- A man standing alone, not in uniform -->
+    <g>
+      <circle cx="600" cy="176" r="13" fill="#c8d3ea"/>
+      <rect x="584" y="192" width="32" height="58" rx="10" fill="#b4533c"/>
+      <rect x="587" y="247" width="11" height="58" rx="5" fill="#3b5b8f"/>
+      <rect x="602" y="247" width="11" height="58" rx="5" fill="#3b5b8f"/>
+      <g class="solo-check">
+        <rect x="575" y="156" width="50" height="150" fill="none" stroke="#828282" stroke-width="2.5"/>
+        <rect x="575" y="136" width="92" height="20" fill="#828282"/>
+        <text x="582" y="151" fill="#fff" font-size="13">#3 Checking</text>
+      </g>
+      <g class="solo-flag">
+        <rect x="575" y="156" width="50" height="150" fill="none" stroke="#dc2828" stroke-width="2.5"/>
+        <rect x="531" y="136" width="136" height="20" fill="#dc2828"/>
+        <text x="538" y="151" fill="#fff" font-size="13">#3 Man · no uniform</text>
+      </g>
+    </g>
+  </g>
+  <circle class="rec" cx="64" cy="94" r="6" fill="#ef4444"/>
+  <text x="77" y="99" fill="#e2e8f0" font-size="14" font-weight="600">LIVE · Main gate</text>
+  <text x="680" y="99" fill="#93a4c7" font-size="13" text-anchor="end">27 fps · 55 ms camera to screen</text>
+
+  <!-- Pipeline stages -->
+  <g font-size="14">
+    <g class="stage s1">
+      <circle cx="752" cy="92" r="13" fill="#1e3a8a"/><text x="752" y="97" fill="#bfdbfe" text-anchor="middle" font-weight="700">1</text>
+      <text x="776" y="90" fill="#ffffff" font-weight="600">Capture</text>
+      <text x="776" y="107" fill="#8090b0" font-size="12">newest frame, never a backlog</text>
+    </g>
+    <g class="stage s2">
+      <circle cx="752" cy="140" r="13" fill="#1e3a8a"/><text x="752" y="145" fill="#bfdbfe" text-anchor="middle" font-weight="700">2</text>
+      <text x="776" y="138" fill="#ffffff" font-weight="600">Detect</text>
+      <text x="776" y="155" fill="#8090b0" font-size="12">YOLOX finds every person</text>
+    </g>
+    <g class="stage s3">
+      <circle cx="752" cy="188" r="13" fill="#1e3a8a"/><text x="752" y="193" fill="#bfdbfe" text-anchor="middle" font-weight="700">3</text>
+      <text x="776" y="186" fill="#ffffff" font-weight="600">Track</text>
+      <text x="776" y="203" fill="#8090b0" font-size="12">ByteTrack: a stable number each</text>
+    </g>
+    <g class="stage s4">
+      <circle cx="752" cy="236" r="13" fill="#1e3a8a"/><text x="752" y="241" fill="#bfdbfe" text-anchor="middle" font-weight="700">4</text>
+      <text x="776" y="234" fill="#ffffff" font-weight="600">Recognise</text>
+      <text x="776" y="251" fill="#8090b0" font-size="12">SigLIP: gender and uniform</text>
+    </g>
+    <g class="stage s5">
+      <circle cx="752" cy="284" r="13" fill="#1e3a8a"/><text x="752" y="289" fill="#bfdbfe" text-anchor="middle" font-weight="700">5</text>
+      <text x="776" y="282" fill="#ffffff" font-weight="600">Measure and apply the rules</text>
+      <text x="776" y="299" fill="#8090b0" font-size="12">metres · zones · 5 m for 1 s</text>
+    </g>
+    <g class="stage s6">
+      <circle cx="752" cy="332" r="13" fill="#1e3a8a"/><text x="752" y="337" fill="#bfdbfe" text-anchor="middle" font-weight="700">6</text>
+      <text x="776" y="330" fill="#ffffff" font-weight="600">Review</text>
+      <text x="776" y="347" fill="#8090b0" font-size="12">a person decides every flag</text>
+    </g>
+  </g>
+
+  <!-- Events arriving in the review queue -->
+  <g class="card">
+    <rect x="1040" y="70" width="128" height="150" rx="12" fill="#111c38" stroke="#3b2a5c"/>
+    <rect x="1052" y="82" width="70" height="18" rx="9" fill="#5b2a7a"/>
+    <text x="1060" y="95" fill="#f3e8ff" font-size="11" font-weight="600">Mixing</text>
+    <rect x="1052" y="108" width="48" height="62" rx="6" fill="#1c2a4c"/>
+    <circle cx="1076" cy="124" r="7" fill="#c8d3ea"/><rect x="1067" y="133" width="18" height="30" rx="5" fill="#334a7a"/>
+    <rect x="1108" y="108" width="48" height="62" rx="6" fill="#1c2a4c"/>
+    <path d="M1124 124 C1124 112 1140 112 1140 124 L1141 138 L1123 138 Z" fill="#4a3566"/>
+    <circle cx="1132" cy="125" r="7" fill="#c8d3ea"/><path d="M1124 134 H1140 L1146 164 H1118 Z" fill="#6b4a8a"/>
+    <text x="1052" y="188" fill="#e2e8f0" font-size="11">Man #2, woman #1</text>
+    <text x="1052" y="204" fill="#8090b0" font-size="11">1.4 m · walking together</text>
+  </g>
+  <g class="card2">
+    <rect x="1040" y="232" width="128" height="120" rx="12" fill="#111c38" stroke="#5c3a1a"/>
+    <rect x="1052" y="244" width="70" height="18" rx="9" fill="#7a4a10"/>
+    <text x="1060" y="257" fill="#fef3c7" font-size="11" font-weight="600">Uniform</text>
+    <rect x="1052" y="270" width="48" height="62" rx="6" fill="#1c2a4c"/>
+    <circle cx="1076" cy="286" r="7" fill="#c8d3ea"/><rect x="1067" y="295" width="18" height="30" rx="5" fill="#b4533c"/>
+    <text x="1108" y="292" fill="#e2e8f0" font-size="11">Man #3</text>
+    <text x="1108" y="308" fill="#8090b0" font-size="11">no white</text>
+    <text x="1108" y="322" fill="#8090b0" font-size="11">shirt</text>
+  </g>
+  <text x="1104" y="378" fill="#8090b0" font-size="12" text-anchor="middle">Review queue</text>
+  <text x="40" y="425" fill="#64748b" font-size="13">Illustration. People who look ambiguous stay undecided, and nothing is ever acted on without a reviewer.</text>
+</svg>

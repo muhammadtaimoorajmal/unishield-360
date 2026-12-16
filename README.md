@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/images/hero.svg" alt="UniShield 360: campus compliance, monitoring and attendance. A live camera tile shows a man and a woman walking together, each recognised and boxed, with the distance between them measured." width="100%"/>
+
 # UniShield 360
 
 Campus compliance, monitoring and attendance intelligence.<br/>
@@ -119,6 +121,12 @@ All screenshots use the synthetic demo data from `python -m app.db seed`; no rea
 </details>
 
 ## How it works
+
+<p align="center">
+  <img src="docs/images/how-it-works.svg" alt="Animated illustration: a man and a woman walk through a camera view, are detected, tracked and recognised, the distance between them is measured, and a mixing event with both close-ups reaches the review queue. A lone man without the uniform is flagged the same way." width="100%"/>
+</p>
+
+Under the hood, each camera runs this pipeline:
 
 ```mermaid
 flowchart LR
